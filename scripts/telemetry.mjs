@@ -1,3 +1,4 @@
+import { StringDecoder } from 'node:string_decoder';
 import {fileURLToPath} from 'node:url';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -20,6 +21,39 @@ function safeReadText(filePath) {
     return fs.readFileSync(filePath, 'utf8');
   } catch {
     return '';
+  }
+}
+
+function* readLogLines(filePath, state) {
+  let fd;
+  try {
+    fd = fs.openSync(filePath, 'r');
+    let remaining = fs.fstatSync(fd).size;
+    const decoder = new StringDecoder('utf8');
+    const buffer = Buffer.allocUnsafe(Math.min(65536, remaining));
+    let tail = '';
+    while (remaining > 0) {
+      const n = fs.readSync(fd, buffer, 0, Math.min(remaining, buffer.length), null);
+      if (!n) {
+        if (state) state.readFailed = true;
+        return;
+      }
+      remaining -= n;
+      const chunk = decoder.write(buffer.subarray(0, n));
+      let start = 0;
+      for (let end = chunk.indexOf('\n'); end >= 0; end = chunk.indexOf('\n', start)) {
+        yield tail + chunk.slice(start, end);
+        tail = '';
+        start = end + 1;
+      }
+      tail += chunk.slice(start);
+    }
+    tail += decoder.end();
+    if (tail) yield tail;
+  } catch {
+    if (state) state.readFailed = true;
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
   }
 }
 
@@ -87,9 +121,7 @@ export function listSessionFiles(codexHome) {
 function loadSessionIndexMap(codexHome) {
   const map = new Map();
   const idxPath = path.join(codexHome, 'session_index.jsonl');
-  const text = safeReadText(idxPath);
-  if (!text) return map;
-  for (const line of text.split(/\r?\n/)) {
+  for (const line of readLogLines(idxPath)) {
     const s = line.trim();
     if (!s) continue;
     try {
@@ -181,7 +213,6 @@ function normalizeRateLimits(raw, fetchedAtMs, nowMs) {
 }
 
 export function parseRolloutFile(fileInfo, nowMs = Date.now()) {
-  const text = safeReadText(fileInfo.path);
   const res = {
     path: fileInfo.path,
     size: fileInfo.size,
@@ -213,7 +244,6 @@ export function parseRolloutFile(fileInfo, nowMs = Date.now()) {
     daily: {}
   };
 
-  if (!text) return res;
 
   let prevTotals = {
     input: 0,
@@ -224,7 +254,7 @@ export function parseRolloutFile(fileInfo, nowMs = Date.now()) {
     total: 0
   };
 
-  for (const line of text.split(/\r?\n/)) {
+  for (const line of readLogLines(fileInfo.path, res)) {
     const s = line.trim();
     if (!s) continue;
     let obj;
@@ -379,7 +409,7 @@ export function getDailyTokens(options = {}) {
     } else {
       const parsed = parseRolloutFile(fi, nowMs);
       dailyMap = parsed.daily;
-      nextEntries[fi.path] = { identity: fi.identity, size: fi.size, mtimeMs: fi.mtimeMs, daily: dailyMap };
+      if (!parsed.readFailed) nextEntries[fi.path] = { identity: fi.identity, size: fi.size, mtimeMs: fi.mtimeMs, daily: dailyMap };
       cacheDirty = true;
     }
 

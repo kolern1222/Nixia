@@ -28,3 +28,25 @@ try {
   fs.copyFileSync('scripts/telemetry.mjs',copy)
   assert.equal(show(copy,7).summary30d.total,18)
 }finally{fs.rmSync(home,{recursive:true,force:true})}
+
+{
+  const {parseRolloutFile}=await import('../scripts/telemetry.mjs')
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'nx-rollout-'))
+  const file=path.join(dir,'large.jsonl')
+  const original=fs.readFileSync
+  try {
+    const prefix='{"type":"session_meta","payload":{"id":"'
+    fs.writeFileSync(file,' '.repeat(65535-prefix.length)+prefix+'夜间"}}\r\n' +
+      '{"type":"response_item"}\n'.repeat(100000)+'{"type":"response_item"}')
+    fs.readFileSync=function(p,...args){
+      assert.notEqual(p,file,'whole-file rollout read')
+      return original.call(this,p,...args)
+    }
+    const result=parseRolloutFile({path:file,...fs.statSync(file)})
+    assert.equal(result.id,'夜间')
+    assert.equal(result.steps,100001)
+  } finally {
+    fs.readFileSync=original
+    fs.rmSync(dir,{recursive:true,force:true})
+  }
+}
