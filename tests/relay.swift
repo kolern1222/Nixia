@@ -1960,3 +1960,12 @@ do {
     source="# 标题已变更\n- 修订"
     assert(stream.blocks(source)==MarkdownParser.blocks(source,useCache:false))
 }
+
+do {
+    MarkdownParser.clearInlineCache()
+    let first=MarkdownParser.inline("c",workspacePath:"/tmp/a|b")
+    let second=MarkdownParser.inline("b|c",workspacePath:"/tmp/a")
+    assert(String(first.characters)=="c")
+    assert(String(second.characters)=="b|c")
+    assert(second==MarkdownParser.inline("b|c",workspacePath:"/tmp/a",useCache:false))
+}

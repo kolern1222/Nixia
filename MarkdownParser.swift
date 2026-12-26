@@ -374,28 +374,16 @@ enum MarkdownParser {
         useCache:Bool=true
     )->AttributedString {
         let byteCount=text.utf8.count
-        let relaxed=defaults.bool(forKey:"vmRelaxedMode")
+        var cacheKey:NSString?
         if useCache && byteCount<=4000 {
-            let key="\(fontSize)|\(weightTag(baseWeight))|\(color.description)|\(relaxed ? 1:0)|\(workspacePath ?? "")|\(text)" as NSString
-            if let hit=inlineCache.object(forKey:key) {
-                return hit.value
-            }
-            let chars=Array(text)
-            let rendered=renderInline(
-                chars,
-                range:0..<chars.count,
-                fontSize:fontSize,
-                weight:baseWeight,
-                italic:false,
-                strike:false,
-                color:color,
-                workspacePath:workspacePath
-            )
-            inlineCache.setObject(CachedInlineBox(rendered),forKey:key,cost:max(64,byteCount*2))
-            return rendered
+            let relaxed=defaults.bool(forKey:"vmRelaxedMode")
+            let length=workspacePath?.utf8.count ?? -1
+            let key="\(fontSize)|\(weightTag(baseWeight))|\(color.description)|\(relaxed ? 1:0)|\(length)|\(workspacePath ?? "")|\(text)" as NSString
+            if let hit=inlineCache.object(forKey:key) {return hit.value}
+            cacheKey=key
         }
         let chars=Array(text)
-        return renderInline(
+        let rendered=renderInline(
             chars,
             range:0..<chars.count,
             fontSize:fontSize,
@@ -405,6 +393,10 @@ enum MarkdownParser {
             color:color,
             workspacePath:workspacePath
         )
+        if let key=cacheKey {
+            inlineCache.setObject(CachedInlineBox(rendered),forKey:key,cost:max(64,byteCount*2))
+        }
+        return rendered
     }
 
     private static func findRun(_ chars:[Character],from start:Int,end:Int,marker:Character,count:Int,requireInnerTrim:Bool=true)->Int? {
