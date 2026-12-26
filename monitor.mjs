@@ -29,7 +29,7 @@ limits.hydrate()
 
 const readBuf=Buffer.allocUnsafe(64*1024)
 const eventNeedle=Buffer.from('"event_msg"')
-const headBuf=Buffer.allocUnsafe(200)
+const lineBuf=Buffer.allocUnsafe(262144)
 const pad2=n=>n<10?'0'+n:''+n
 const day=ms=>{const d=new Date(ms);return `${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())}`}
 const ARCHIVED_SCAN_MS=300000
@@ -56,7 +56,7 @@ function loadScanCache(){
     const st=fs.lstatSync(scanCacheFile)
     if(!st.isFile() || st.uid!==process.getuid() || (st.mode&0o022) || st.size>=512*1024)return
     const parsed=JSON.parse(fs.readFileSync(scanCacheFile,'utf8'))
-    if(!parsed || parsed.version!==1 || !parsed.entries || typeof parsed.entries!=='object')return
+    if(!parsed || parsed.version!==2 || !parsed.entries || typeof parsed.entries!=='object')return
     for(const [filePath,entry] of Object.entries(parsed.entries)){
       if(!entry || typeof entry!=='object' || !Number.isFinite(entry.size) || !Number.isFinite(entry.time))continue
       states.set(filePath,{
@@ -89,7 +89,7 @@ function saveScanCache(){
   for(const [k,a] of states.entries()){
     if(a.quota && (a.stamp||0)>bestQuotaStamp){bestQuotaStamp=a.stamp||0;bestQuotaKey=k}
   }
-  const prefix='{"version":1,"entries":{',suffix='}}'
+  const prefix='{"version":2,"entries":{',suffix='}}'
   let bytes=Buffer.byteLength(prefix+suffix)
   const parts=[]
   const keys=[...states.keys()].sort((a,b)=>states.get(b).time-states.get(a).time)
@@ -185,54 +185,31 @@ function ingest(f){
     fd=fs.openSync(f.path,'r')
     let filePos=a.offset
     let committedOffset=a.offset
-    let state='head', headLen=0, kept=[], keptLen=0
-    const finishLine=nextOffset=>{
-      if(state==='keep' && keptLen>0){
-        const raw=kept.length===1?kept[0].toString('utf8'):Buffer.concat(kept,keptLen).toString('utf8')
-        processEventLine(raw,a,f.mtimeMs)
-      }
-      state='head'; headLen=0; kept=[]; keptLen=0
-      committedOffset=nextOffset
+    let length=0
+    const consume=bytes=>{
+      if(bytes.includes(eventNeedle))processEventLine(bytes.toString('utf8'),a,f.mtimeMs)
     }
     while(filePos<f.size){
       const toRead=Math.min(readBuf.length,f.size-filePos)
       const n=fs.readSync(fd,readBuf,0,toRead,filePos)
       if(n<=0)break
+      const chunk=readBuf.subarray(0,n)
       let pos=0
       while(pos<n){
-        const nl=readBuf.indexOf(10,pos)
-        const hasNl=nl>=0 && nl<n
-        const end=hasNl?nl:n
-        if(state==='skip'){
-          if(hasNl)finishLine(filePos+nl+1)
-          pos=hasNl?nl+1:n
-          continue
-        }
-        if(state==='head'){
-          const take=Math.min(end-pos,headBuf.length-headLen)
-          readBuf.copy(headBuf,headLen,pos,pos+take)
-          headLen+=take
-          if(headBuf.subarray(0,headLen).indexOf(eventNeedle)>=0){
-            state='keep'
-            kept=[Buffer.from(headBuf.subarray(0,headLen))]
-            keptLen=headLen
-            const restStart=pos+take
-            if(end>restStart){
-              const more=Buffer.from(readBuf.subarray(restStart,end))
-              kept.push(more); keptLen+=more.length
-            }
-          }else if(headLen>=headBuf.length || hasNl){
-            state='skip'
-          }
-        }else if(state==='keep'){
-          if(keptLen+(end-pos)>262144){state='skip';kept=[];keptLen=0}
-          else if(end>pos){
-            const part=Buffer.from(readBuf.subarray(pos,end))
-            kept.push(part); keptLen+=part.length
+        const nl=chunk.indexOf(10,pos)
+        const end=nl<0?n:nl
+        const size=length+end-pos
+        if(size<=lineBuf.length){
+          if(length===0 && nl>=0)consume(chunk.subarray(pos,end))
+          else{
+            chunk.copy(lineBuf,length,pos,end)
+            if(nl>=0)consume(lineBuf.subarray(0,size))
           }
         }
-        if(hasNl){finishLine(filePos+nl+1);pos=nl+1}
-        else{pos=n}
+        if(nl<0){length=size;break}
+        length=0
+        pos=nl+1
+        committedOffset=filePos+pos
       }
       filePos+=n
     }

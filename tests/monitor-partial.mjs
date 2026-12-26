@@ -46,5 +46,9 @@ try{
   fs.appendFileSync(recent,line('35','3'))
   assert.equal(snap().ctx,3)
   assert.equal(snap().history.at(-1),45)
+  const delayed={padding:'x'.repeat(70000),...JSON.parse(line(55,14))}
+  fs.appendFileSync(recent,JSON.stringify(delayed)+'\n')
+  assert.equal(snap().history.at(-1),65)
+  assert.equal(snap().ctx,14)
   console.log('Monitor partial JSONL, append, restart and shrink OK')
 }finally{fs.rmSync(home,{recursive:true,force:true})}
