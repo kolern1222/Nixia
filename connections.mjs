@@ -178,21 +178,21 @@ export function readJailedFile(workspaceReal,requestedPath,line,limit,jailed=tru
   let raw
   try{raw=fs.readFileSync(resolved.real)}catch(e){return {error:e?.code==='EACCES'||e?.code==='EPERM'?'没有该文件的读取权限':'读取文件失败：'+(e?.code||'IO错误')}}
   if(raw.includes(0))return {error:'不支持读取二进制文件'}
-  const content=raw.toString('utf8')
-  const allLines=content.split('\n')
-  const totalLines=allLines.length
-  if(hasRange){
-    const start=Math.max(0,(Number.isInteger(line)&&line>0?line:1)-1)
-    const count=Number.isInteger(limit)&&limit>0?limit:400
-    if(start>=totalLines){
-      return {content:'',relPath:resolved.display,bytes:raw.length,totalLines,startLine:totalLines+1,endLine:totalLines,truncated:false}
-    }
-    const sliced=allLines.slice(start,start+count)
-    const startLine=start+1
-    const endLine=start+sliced.length
-    return {content:sliced.join('\n'),relPath:resolved.display,bytes:raw.length,totalLines,startLine,endLine,truncated:endLine<totalLines}
+  // UTF-8 continuation bytes cannot contain LF. Decode only the requested range.
+  const first=Number.isInteger(line)&&line>0?line:1
+  const count=Number.isInteger(limit)&&limit>0?limit:400
+  const last=hasRange?first-1+count:Infinity
+  let totalLines=1,from=0,to=raw.length
+  for(let i=0;i<raw.length;i++){
+    if(raw[i]!==10)continue
+    if(totalLines===last)to=i
+    totalLines++
+    if(totalLines===first)from=i+1
   }
-  return {content,relPath:resolved.display,bytes:raw.length,totalLines,startLine:totalLines?1:0,endLine:totalLines,truncated:false}
+  const startLine=Math.min(first,totalLines+1)
+  const endLine=Math.min(last,totalLines)
+  const content=first>totalLines?'':raw.toString('utf8',from,to)
+  return {content,relPath:resolved.display,bytes:raw.length,totalLines,startLine,endLine,truncated:endLine<totalLines}
 }
 
 export function listDirSafe(baseDir,requestedPath='.',jailed=false,vmRelaxed=false){
