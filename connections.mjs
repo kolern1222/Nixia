@@ -257,13 +257,19 @@ function searchPlan(resolved,isBlockedSearch,vmRelaxed){
     matches.push({path:norm,...entry})
   }
   const parseRgMatches=out=>{
-    if(!out)return
-    for(const line of String(out).split('\n')){
-      if(matches.length>40||!line)break
-      const m=line.match(/^(.+?):(\d+):(.*)$/)
+    const text=String(out||'')
+    let start=0
+    while(start<text.length && matches.length<=40){
+      const separator=text.indexOf('\0',start)
+      if(separator<0)break
+      const end=text.indexOf('\n',separator+1)
+      if(end<0)break
+      const name=text.slice(start,separator)
+      const m=text.slice(separator+1,end).match(/^(\d+):([\s\S]*)$/)
+      start=end+1
       if(!m)continue
-      const rel=m[1].startsWith(resolved.real+'/')?m[1].slice(resolved.real.length+1):m[1]
-      pushRel(rel,{line:Number(m[2]),snippet:m[3].trim().slice(0,120)})
+      const rel=name.startsWith(resolved.real+'/')?name.slice(resolved.real.length+1):name
+      pushRel(rel,{line:Number(m[1]),snippet:m[2].trim().slice(0,120)})
     }
   }
   // Read one extra line per file and one extra hit overall to detect overflow.
@@ -298,7 +304,7 @@ export async function searchFilesSafeAsync(baseDir,requestedDir='.',query='',jai
     let filesOut=''
     try{
       const r=await execFileAsync(rgBin,[
-        '--files','--no-messages','--hidden','--no-ignore-vcs','--max-depth','8',...globs,resolved.real
+        '--files','--null','--no-messages','--hidden','--no-ignore-vcs','--max-depth','8',...globs,resolved.real
       ],{encoding:'utf8',timeout:800,maxBuffer:512*1024,signal:signal||undefined})
       filesOut=r.stdout||''
     }catch(fe){markPartial()
@@ -306,7 +312,7 @@ export async function searchFilesSafeAsync(baseDir,requestedDir='.',query='',jai
       filesOut=fe?.stdout?String(fe.stdout):''
     }
     if(!filesOut)return
-    for(const fp of filesOut.split('\n')){
+    for(const fp of filesOut.split('\0').slice(0,-1)){
       if(matches.length>40||!fp)break
       const rel=fp.startsWith(resolved.real+'/')?fp.slice(resolved.real.length+1):fp
       if(rel.toLowerCase().includes(q))pushRel(rel,{match:'filename'})
@@ -314,7 +320,7 @@ export async function searchFilesSafeAsync(baseDir,requestedDir='.',query='',jai
   }
   try{
     const r=await execFileAsync(rgBin,[
-      '--no-heading','--line-number','--ignore-case','--fixed-strings',
+      '--null','--no-heading','--line-number','--ignore-case','--fixed-strings',
       '--no-messages','--hidden','--no-ignore-vcs','--max-depth','8','--max-filesize','512K',
       '--max-count','3','--max-columns','240','--max-columns-preview',
       ...globs,'--',q,resolved.real
@@ -357,13 +363,13 @@ export function searchFilesSafe(baseDir,requestedDir='.',query='',jailed=false,v
       let filesOut=''
       try{
         filesOut=execFileSync(rgBin,[
-          '--files','--no-messages','--hidden','--no-ignore-vcs','--max-depth','8',...globs,resolved.real
+          '--files','--null','--no-messages','--hidden','--no-ignore-vcs','--max-depth','8',...globs,resolved.real
         ],{encoding:'utf8',timeout:800,maxBuffer:512*1024,stdio:['ignore','pipe','ignore']})
       }catch(fe){markPartial()
         filesOut=fe?.stdout?String(fe.stdout):''
       }
       if(!filesOut)return
-      for(const fp of filesOut.split('\n')){
+      for(const fp of filesOut.split('\0').slice(0,-1)){
         if(matches.length>40||!fp)break
         const rel=fp.startsWith(resolved.real+'/')?fp.slice(resolved.real.length+1):fp
         if(rel.toLowerCase().includes(q))pushRel(rel,{match:'filename'})
@@ -371,7 +377,7 @@ export function searchFilesSafe(baseDir,requestedDir='.',query='',jailed=false,v
     }
     try{
       const rgOut=execFileSync(rgBin,[
-        '--no-heading','--line-number','--ignore-case','--fixed-strings',
+        '--null','--no-heading','--line-number','--ignore-case','--fixed-strings',
         '--no-messages','--hidden','--no-ignore-vcs','--max-depth','8','--max-filesize','512K',
         '--max-count','3','--max-columns','240','--max-columns-preview',
         ...globs,'--',q,resolved.real

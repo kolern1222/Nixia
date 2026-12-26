@@ -17,6 +17,15 @@ try{
       assert.equal(result.matches.length,expected,query)
     }
   }
+  const special='part:42:report\nchapter.txt'
+  fs.writeFileSync(path.join(root,special),'first\nspecialmatch\n')
+  for(const search of [searchFilesSafe,searchFilesSafeAsync]){
+    const content=await search(root,'.','specialmatch',true)
+    assert.equal(content.matches[0]?.path,special)
+    assert.equal(content.matches[0]?.line,2)
+    const names=await search(root,'.','chapter.txt',true)
+    assert.equal(names.matches[0]?.path,special)
+  }
   const fixture=path.join(root,'fallback.mjs')
   const source=fs.readFileSync('connections.mjs','utf8').replace(/^const rgBin=.*$/m,'const rgBin=undefined')
   fs.writeFileSync(fixture,source)
