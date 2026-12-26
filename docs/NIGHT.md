@@ -43,3 +43,6 @@ Coordinator+Runner 原 1681 行并置提交准备、进程调度、队列和导�
 
 ## 15 · 分离协调器的数据协议、路由选择与任务持久化
 将 Coordinator 的宿主消息类型移入 HostProtocol，Usage 中路由和任务管理分别迁入 Selection 和 Jobs，费用、摘要与命名共用的私有累计逻辑仍在一起。验证移出区间无损重组、基线与修复版 SQLite 过期检查点模拟分别失败和通过、版本检查。无 schema 或访问级别变化，Swift 编译未执行。
+
+## 16 · 拆分嵌入浏览器、发送状态和队列视图
+将千行 WorkbenchPane 内 WebKit 容器及分隔控件移入 EmbeddedBrowserView，RelayComposer 中发送状态与队列、路由面板各自归组。完整字节重组检查通过，保留私有 QueueLiveRowMeta 和使用方同文件，构建入口继续自动枚举根目录 Swift。GUI 操作、签名和编译未验证。
