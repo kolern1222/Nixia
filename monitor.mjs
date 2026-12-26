@@ -34,6 +34,7 @@ const pad2=n=>n<10?'0'+n:''+n
 const day=ms=>{const d=new Date(ms);return `${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())}`}
 const ARCHIVED_SCAN_MS=300000
 let archivedFilesCache=[], lastArchivedScanAt=0
+let previousActivePaths=new Set(), archivedIdentities=new Set()
 
 // 冷启动保护：前 12 秒推迟后台重型 CLI 探测，避免与宿主启动叠加顶爆 8 GB 零 Swap 虚拟机。
 const bootAt=Date.now()
@@ -278,8 +279,16 @@ function cachedCatalog(){
 function snap(){
   const now=Date.now(), todayKey=day(now)
   const activeFiles=listActiveSessionFiles(base)
-  if(lastArchivedScanAt===0 || now-lastArchivedScanAt>=ARCHIVED_SCAN_MS){
+  const activePaths=new Set(activeFiles.map(f=>f.path))
+  const restored=activeFiles.some(f=>!previousActivePaths.has(f.path) && archivedIdentities.has(f.identity))
+  let removed=false
+  for(const file of previousActivePaths){
+    if(!activePaths.has(file)){removed=true;break}
+  }
+  previousActivePaths=activePaths
+  if(removed || restored || lastArchivedScanAt===0 || now-lastArchivedScanAt>=ARCHIVED_SCAN_MS){
     archivedFilesCache=listArchivedSessionFiles(base)
+    archivedIdentities=new Set(archivedFilesCache.map(f=>f.identity))
     lastArchivedScanAt=now
   }
   const files=[...activeFiles,...archivedFilesCache].sort((a,b)=>b.mtimeMs-a.mtimeMs)
@@ -290,7 +299,7 @@ function snap(){
   }
   for(const f of files){
     let a;try{a=ingest(f)}catch{continue}
-    if(!f.path.includes('/archived_sessions/')){
+    if(activePaths.has(f.path)){
       if(!active.time)active=a
       if(a.working&&now-f.mtimeMs<120000)working++
     }
