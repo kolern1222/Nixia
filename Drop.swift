@@ -7,7 +7,7 @@ enum DraftFile {
               let info=try? url.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey]),
               info.isRegularFile==true,info.isSymbolicLink != true else{return .failure(.format)}
         guard let bytes=info.fileSize,bytes<=12000 else{return .failure(.length)}
-        guard let data=try? Data(contentsOf:url),!data.contains(0),
+        guard let data=BoundedFile.read(url,limit:12000),!data.contains(0),
               let raw=String(data:data,encoding:.utf8) else{return .failure(.format)}
         let text=raw.trimmingCharacters(in:.whitespacesAndNewlines)
         if text.isEmpty{return .failure(.empty)}

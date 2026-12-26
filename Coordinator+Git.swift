@@ -138,7 +138,7 @@ extension Coordinator {
                     if attrs[.type] as? FileAttributeType == .typeRegular,
                        (attrs[.size] as? NSNumber)?.intValue==file.data.count,
                        (attrs[.posixPermissions] as? NSNumber)?.intValue==file.mode,
-                       (try? Data(contentsOf:file.url))==file.data {continue}
+                       (BoundedFile.read(file.url,limit:file.data.count))==file.data {continue}
                     guard moveAside(file.path) else{return (false,"无法保留当前版本，已暂停恢复 "+file.path)}
                 }
                 try fm.createDirectory(at:file.url.deletingLastPathComponent(),withIntermediateDirectories:true)
@@ -417,7 +417,7 @@ extension Coordinator {
                 return (false,0,0,"合入已拦截：目标路径包含指向仓库外的符号链接（\(rel)）。")
             }
             if fm.fileExists(atPath:dst.path) {
-                if let srcData=try? Data(contentsOf:src),let dstData=try? Data(contentsOf:dst),srcData==dstData {
+                if BoundedFile.identical(src,dst) {
                     continue
                 }
                 return (false,0,0,"合入冲突：主工作区已存在同名未跟踪文件「\(rel)」，请先处理后再合入。")
@@ -672,7 +672,7 @@ extension Coordinator {
         guard bytes<=131072 else{banner="单个附加文件不能超过 128 KB（\(resolved.lastPathComponent)），大模型请直接开启只读工程目录。";return false}
         let existingBytes=attachedFiles.reduce(0){$0+$1.bytes}
         guard existingBytes+bytes<=262144 else{banner="单轮附加文件总计不能超过 256 KB。";return false}
-        guard let data=try? Data(contentsOf:resolved),!data.contains(0),
+        guard let data=BoundedFile.read(resolved,limit:bytes),data.count==bytes,!data.contains(0),
               let content=String(data:data,encoding:.utf8) else{
             banner="仅支持 UTF-8 文本或源码文件。";return false
         }

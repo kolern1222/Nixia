@@ -160,7 +160,7 @@ extension Coordinator {
             if isBlocked {continue}
             guard let info=try? resolved.resourceValues(forKeys:[.isRegularFileKey,.fileSizeKey]),
                   info.isRegularFile==true,let bytes=info.fileSize,bytes>0,bytes<=131072,totalBytes+bytes<=262144,
-                  let data=try? Data(contentsOf:resolved),!data.contains(0),
+                  let data=BoundedFile.read(resolved,limit:bytes),data.count==bytes,!data.contains(0),
                   let content=String(data:data,encoding:.utf8) else{continue}
             totalBytes+=bytes
             out.append(FileItemPayload(path:rel,content:content))

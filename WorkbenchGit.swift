@@ -310,7 +310,7 @@ enum GitDiffHelper {
     static func loadDiff(_ root:String,file:GitChangeFile,baseRef:String?=nil)->String {
         if file.isUntracked {
             let url=URL(fileURLWithPath:root).appendingPathComponent(file.path)
-            guard let data=try? Data(contentsOf:url),!data.contains(0),data.count<=65536,
+            guard let data=BoundedFile.read(url,limit:65536),!data.contains(0),
                   let text=String(data:data,encoding:.utf8) else{
                 return "（未跟踪文件：二进制或超过 64 KB，无法内联显示 Diff）"
             }

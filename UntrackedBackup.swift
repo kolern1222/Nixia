@@ -45,11 +45,11 @@ struct UntrackedBackup:Codable,Equatable {
                       let attrs=try? fm.attributesOfItem(atPath:url.path),
                       attrs[.type] as? FileAttributeType == .typeRegular,
                       let size=attrs[.size] as? NSNumber,size.intValue<=min(limit,budget),
-                      let data=try? Data(contentsOf:url),data.count==size.intValue else{continue}
+                      let data=BoundedFile.read(url,limit:size.intValue),data.count==size.intValue else{continue}
                 let key=hash(data),file=dir.appendingPathComponent(key)
                 if fm.fileExists(atPath:file.path) {
                     guard let stored=try? file.resourceValues(forKeys:[.fileSizeKey]),
-                          stored.fileSize==data.count,(try? Data(contentsOf:file))==data else{continue}
+                          stored.fileSize==data.count,(BoundedFile.read(file,limit:data.count))==data else{continue}
                 } else {
                     let cost=max(4096,data.count)
                     guard cost<=free else{full=true;continue}
@@ -67,7 +67,7 @@ struct UntrackedBackup:Codable,Equatable {
     }
     func verifiedData()->Data? {
         guard digest.count==64,digest.allSatisfy({$0.isHexDigit}),
-              let data=try? Data(contentsOf:Self.folder.appendingPathComponent(digest)),
+              let data=BoundedFile.read(Self.folder.appendingPathComponent(digest),limit:Self.limit),
               data.count<=Self.limit,Self.hash(data)==digest else{return nil}
         return data
     }

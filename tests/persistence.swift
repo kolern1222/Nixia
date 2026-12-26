@@ -338,3 +338,18 @@ do {
 assert(Coordinator.gitPathLine("/tmp/工程 \n")=="/tmp/工程 ")
 assert(Coordinator.gitPathLine("/tmp/a\n\n")=="/tmp/a\n")
 assert(Coordinator.gitPathLine("/tmp/b\r\n")=="/tmp/b\r")
+
+do {
+    let a=directory.appendingPathComponent("read-limit-a")
+    let b=directory.appendingPathComponent("read-limit-b")
+    let bytes=Data(repeating:65,count:65536)
+    try bytes.write(to:a)
+    try bytes.write(to:b)
+    assert(BoundedFile.read(a,limit:65536)==bytes)
+    assert(BoundedFile.read(a,limit:65535)==nil)
+    assert(BoundedFile.identical(a,b))
+    try (bytes+Data([1])).write(to:b)
+    assert(!BoundedFile.identical(a,b))
+    let item=GitChangeFile(path:b.lastPathComponent,status:"U",added:0,deleted:0,isUntracked:true)
+    assert(GitDiffHelper.loadDiff(directory.path,file:item).contains("64 KB"))
+}
