@@ -334,11 +334,11 @@ extension Coordinator {
                 .map{String($0.prefix(140))} ?? ""
             DispatchQueue.main.async{
                 if self.runningTickets[stepId]==id {
+                    if let tail=batch.drain() {self.receiveStepBatch(stepId,tail)}
                     if self.stoppingSteps.remove(stepId) != nil {
                         self.completeStep(stepId,status:.stopped,message:"本地连接进程已退出。已发出的请求可能计费，请核对后再决定是否重发。")
                         return
                     }
-                    if let tail=batch.drain() {self.receiveStepBatch(stepId,tail)}
                     let msg:String
                     if !errHint.isEmpty {
                         Self.appendHostErrorLog("exit=\(p.terminationStatus) runner=\(plan.runner.rawValue) \(errHint)")

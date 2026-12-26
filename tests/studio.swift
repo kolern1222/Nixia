@@ -267,6 +267,7 @@ assert(q485.active != nil && !q485.canMutateGit)
 waitForTask{q485.active==nil}
 assert(!proc485.isRunning && q485.canMutateGit)
 assert(q485.parentJob?.steps.last?.status == .stopped)
+assert(q485.parentJob?.steps.last?.output.hasSuffix("停止尾片")==true)
 assert(q485.bringBackToMain(step:step484))
 assert(q485.job.steps.count==2 && q485.job.steps.last?.status == .note)
 print("v485 queued parent protected, unbound Turbo conflict, exit before unlock OK")

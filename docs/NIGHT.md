@@ -58,3 +58,6 @@ Coordinator+Runner 原 1681 行并置提交准备、进程调度、队列和导�
 
 ## 20 · 让独立用量事件绕过仅处理文本的批处理分支
 复核 19 发现单独 usage 事件被 isStreamOnly 判为可批处理，但 StreamBatch 不存该字段。改走完整事件分发，在 done 未附 usage 时保留已收到的统计。用伪造流运行 agent-host 的 run 入口核对 delta、usage 和失败顺序；增加 Swift mock-host 中途失败、内存和重载断言。Node 通过，Swift 测试待 macOS。
+
+## 21 · 取消完成前写回最后一批已接收流式内容
+停止时定时刷新已禁用，原退出分支先 completeStep 再提前返回，导致 120 ms 内尚未刷新的尾部丢失。将 batch.drain 提前到取消判定前，仍按 ticket 隔离，不将取消改为成功。模拟宿主在 SIGTERM 后发出尾片，Node 验证发送；Swift 断言停止后仍持久保存尾片，待 macOS 运行。

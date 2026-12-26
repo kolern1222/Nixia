@@ -2,7 +2,10 @@ let data=''
 process.stdin.setEncoding('utf8')
 for await(const c of process.stdin)data+=c
 const input=JSON.parse(data)
-if(input.text==="单元测试延迟停止")process.on("SIGTERM",()=>setTimeout(()=>process.exit(130),300))
+if(input.text==="单元测试延迟停止")process.on("SIGTERM",()=>setTimeout(()=>{
+  console.log(JSON.stringify({delta:'停止尾片'}))
+  process.stdout.end(()=>process.exit(130))
+},300))
 if(input.text==="冻结记忆测试" && !input.context?.[0]?.text.includes("新版目标")) throw Error("missing snapshot")
 if(input.kind==="brain"){
   const criteria=input.resume?.criteria||'1. 兼容旧库 2. 不自动重发 3. 权限 0600'
