@@ -1,0 +1,317 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'nixia-check-'))
+const secret=tmp+'/.config/nixia/secrets.json'
+const original=process.env.HOME
+try {
+  process.env.HOME=tmp
+  const {deepSeek,keyStatus}=await import('../deepseek.mjs')
+  let calls=0
+  const question='提问👋'
+  global.fetch=async (url,o)=>{
+    calls++
+    assert.equal(url,'https://api.deepseek.com/v1/chat/completions')
+    assert.equal(o.redirect,'error')
+    assert.equal(o.headers.Authorization,'Bearer fake-token')
+    const b=JSON.parse(o.body)
+    assert.equal(b.messages[0].role,'system')
+    assert.deepEqual(b.messages.at(-1),{role:'user',content:question})
+    assert.equal(b.messages.length, calls===5 ? 8 : 2)
+    if(calls===5)assert.equal(b.messages[1].content,'1')
+    assert.equal(b.model,'deepseek-flash')
+    assert.equal(b.thinking.type, b.reasoning_effort?'enabled':'disabled')
+    return Response.json({choices:[{message:{content:'回复 '+(b.reasoning_effort||'off'),reasoning_content:'private'}}]})
+  }
+  assert.ok((await deepSeek(question,'low')).error)
+  fs.mkdirSync(path.dirname(secret),{recursive:true})
+  fs.writeFileSync(secret,JSON.stringify({dsf_api_key:'fake-token'}),{mode:0o600})
+  fs.chmodSync(secret,0o644)
+  assert.match(keyStatus(),/权限/)
+  assert.ok((await deepSeek(question,'high')).error)
+  fs.chmodSync(secret,0o600)
+  assert.equal(calls,0)
+  for(const e of ['off','low','high','max'])assert.deepEqual(await deepSeek(question,e),{text:'回复 '+e})
+  const history=[0,1,2,3].map(i=>({question:String(i),answer:'answer'}))
+  assert.deepEqual(await deepSeek(question,'off',history),{text:'回复 off'})
+  for(const status of [401,402,403,429,500]){
+    global.fetch=async()=>new Response('fake-token',{status})
+    const r=await deepSeek(question,'low')
+    assert.ok(r.error && !r.error.includes('fake-token'))
+  }
+  for (const [reply,expected] of [['codex','codex'],['AGY','agy'],['deepseek','deepseek'],['codex; open file',null],['',null]]) {
+    let request
+    global.fetch=async (url,opts)=>{
+      request=JSON.parse(opts.body)
+      return Response.json({choices:[{finish_reason:'stop',message:{content:reply}}]})
+    }
+    const answer=await deepSeek(question,'max',history,true)
+    assert.equal(request.messages.length,2)
+    assert.equal(request.messages[1].content,question)
+    assert.equal(request.thinking.type,'disabled')
+    assert.equal(request.max_tokens,16)
+    if(expected)assert.equal(answer.text,expected)
+    else assert.ok(answer.error)
+  }
+  const fixture=tmp+'/stub.mjs'
+  fs.writeFileSync(fixture,"global.fetch=async()=>Response.json({choices:[{message:{content:'ok'}}]})")
+  const run=(...args)=>spawn(process.execPath,['--import',fixture,'ask.mjs','deepseek','off',...args],{env:{HOME:tmp}})
+  let p=run(),result=''
+  p.stdout.on('data',b=>result+=b)
+  p.stdin.end(question)
+  assert.equal((await once(p,'close'))[0],0)
+  assert.equal(result,'ok')
+  fs.writeFileSync(fixture,`global.fetch=async (url,opts)=>{
+    const m=JSON.parse(opts.body).messages
+    return Response.json({choices:[{message:{content:JSON.stringify(m.slice(1))}}]})
+  }`)
+  p=run('chat')
+  result=''
+  p.stdout.on('data',b=>result+=b)
+  p.stdin.end(JSON.stringify({text:question,history}))
+  assert.equal((await once(p,'close'))[0],0)
+  assert.deepEqual(JSON.parse(result),[...history.slice(-3).flatMap(t=>[{role:'user',content:t.question},{role:'assistant',content:t.answer}]),{role:'user',content:question}])
+  fs.writeFileSync(fixture,`global.fetch=async(url,opts)=>Response.json({choices:[{finish_reason:'stop',message:{content:JSON.parse(opts.body).max_tokens===16?'agy':'bad'}}]})`)
+  p=run('recommend')
+  result=''
+  p.stdout.on('data',b=>result+=b)
+  p.stdin.end(question)
+  assert.equal((await once(p,'close'))[0],0)
+  assert.equal(result,'agy')
+  fs.writeFileSync(fixture,"global.fetch=async()=>{console.error('ready');await new Promise(r=>setTimeout(r,5000))}")
+  p=run()
+  p.stdin.end(question)
+  await once(p.stderr,'data')
+  p.kill('SIGTERM')
+  assert.equal((await once(p,'close'))[1],'SIGTERM')
+  // v42 SSE streaming test (verifies incremental chunks, redaction, reasoning suppression)
+  {
+    const chunks=[]
+    global.fetch=async(url,opts)=>{
+      const b=JSON.parse(opts.body)
+      assert.equal(b.stream,true)
+      const sse=[
+        'data: {"choices":[{"delta":{"reasoning_content":"secret-thought"}}]}\n\n',
+        'data: {"choices":[{"delta":{"content":"你好 "}}]}\n\n',
+        'data: {"choices":[{"delta":{"content":"fake-token 世界"},"finish_reason":"stop"}],"usage":{"prompt_tokens":5,"completion_tokens":4,"total_tokens":9}}\n\n',
+        'data: [DONE]\n\n'
+      ]
+      const stream=new ReadableStream({start(ctrl){for(const s of sse)ctrl.enqueue(new TextEncoder().encode(s));ctrl.close()}})
+      return new Response(stream,{status:200,headers:{'content-type':'text/event-stream'}})
+    }
+    let reported
+    const streamed=await deepSeek(question,'low',[],false,'relay',0,'deepseek-flash',undefined,{onDelta:c=>chunks.push(c),onUsage:u=>{reported=u}})
+    assert.equal(reported.input,5)
+    assert.equal(reported.output,4)
+    assert.equal(streamed.text,'你好 [已隐藏] 世界')
+    assert.deepEqual(chunks,['你好 ','[已隐藏] 世界'])
+  }
+  // v42 DeepSeek local read-only tool loop test
+  {
+    let step=0
+    const called=[]
+    global.fetch=async(url,opts)=>{
+      step++
+      const b=JSON.parse(opts.body)
+      assert.ok(Array.isArray(b.tools)&&b.tools.length===1)
+      if(step===1){
+        return Response.json({choices:[{finish_reason:'tool_calls',message:{content:'',tool_calls:[{id:'tc1',type:'function',function:{name:'read_file',arguments:JSON.stringify({path:'demo.txt'})}}]}}]})
+      }
+      assert.equal(b.messages.at(-1).role,'tool')
+      assert.ok(b.messages.at(-1).content.includes('hello-local'))
+      return Response.json({choices:[{finish_reason:'stop',message:{content:'已读取文件：hello-local'}}]})
+    }
+    const toolRes=await deepSeek('读一下 demo.txt','off',[],false,'relay',0,'deepseek-flash',undefined,{
+      tools:[{type:'function',function:{name:'read_file',parameters:{type:'object'}}}],
+      onToolCall:async(name,args)=>{called.push([name,args.path]);return {content:'hello-local'}}
+    })
+    assert.equal(toolRes.text,'已读取文件：hello-local')
+    assert.deepEqual(called,[['read_file','demo.txt']])
+  }
+  {
+    const ctrl=new AbortController(),seen=[]
+    const tools=['run_command','write_file'].map(name=>({type:'function',function:{name,parameters:{type:'object'}}}))
+    global.fetch=async()=>Response.json({choices:[{finish_reason:'tool_calls',message:{content:'',tool_calls:tools.map((t,i)=>({id:'t'+i,type:'function',function:{name:t.function.name,arguments:'{}'}}))}}]})
+    await assert.rejects(deepSeek('cancel','off',[],false,'relay',0,'deepseek-flash',undefined,{tools,signal:ctrl.signal,onToolCall:async name=>{seen.push(name);ctrl.abort();return {}}}),{name:'AbortError'})
+    assert.deepEqual(seen,['run_command'])
+  }
+  // v461: >8 tool_calls trims assistantMsg.tool_calls to match returned tool messages
+  {
+    let step=0
+    global.fetch=async(url,opts)=>{
+      step++
+      const b=JSON.parse(opts.body)
+      if(step===1){
+        const many=Array.from({length:10},(_,i)=>({id:`tc${i}`,type:'function',function:{name:'read_file',arguments:JSON.stringify({path:`f${i}.txt`})}}))
+        return Response.json({choices:[{finish_reason:'tool_calls',message:{content:'',tool_calls:many}}]})
+      }
+      const asst=b.messages.find(m=>m.role==='assistant')
+      const tools=b.messages.filter(m=>m.role==='tool')
+      assert.equal(asst.tool_calls.length,8)
+      assert.equal(tools.length,8)
+      assert.deepEqual(asst.tool_calls.map(x=>x.id),tools.map(x=>x.tool_call_id))
+      return Response.json({choices:[{finish_reason:'stop',message:{content:'已对齐 8 条工具结果'}}]})
+    }
+    const res=await deepSeek('多工具测试','off',[],false,'relay',0,'deepseek-flash',undefined,{
+      tools:[{type:'function',function:{name:'read_file',parameters:{type:'object'}}}],
+      onToolCall:async()=>({ok:true})
+    })
+    assert.equal(res.text,'已对齐 8 条工具结果')
+  }
+  // v461: 14-round limit forces final summary without tools instead of failing
+  {
+    let round=0
+    global.fetch=async(url,opts)=>{
+      round++
+      const b=JSON.parse(opts.body)
+      if(round<14){
+        assert.ok(Array.isArray(b.tools)&&b.tools.length===1)
+        return Response.json({choices:[{finish_reason:'tool_calls',message:{content:'',tool_calls:[{id:`r${round}`,type:'function',function:{name:'read_file',arguments:JSON.stringify({path:'x.txt'})}}]}}]})
+      }
+      assert.equal(b.tools,undefined)
+      assert.ok(b.messages.at(-1).content.includes('工具调用已接近上限'))
+      return Response.json({choices:[{finish_reason:'stop',message:{content:'基于已读资料总结完成'}}]})
+    }
+    const res=await deepSeek('长链路测试','off',[],false,'relay',0,'deepseek-flash',undefined,{
+      tools:[{type:'function',function:{name:'read_file',parameters:{type:'object'}}}],
+      onToolCall:async()=>({ok:true})
+    })
+    assert.equal(round,14)
+    assert.equal(res.text,'基于已读资料总结完成')
+  }
+  // v462: json:true + tools + custom maxRounds defers response_format until final round
+  {
+    let round=0
+    global.fetch=async(url,opts)=>{
+      round++
+      const b=JSON.parse(opts.body)
+      if(round<3){
+        assert.ok(Array.isArray(b.tools)&&b.tools.length===1)
+        assert.equal(b.response_format,undefined)
+        return Response.json({choices:[{finish_reason:'tool_calls',message:{content:'',tool_calls:[{id:`j${round}`,type:'function',function:{name:'read_file',arguments:JSON.stringify({path:'a.swift'})}}]}}]})
+      }
+      assert.equal(b.tools,undefined)
+      assert.deepEqual(b.response_format,{type:'json_object'})
+      return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify({verdict:'ready',review:'ok',plan:'done'})}}]})
+    }
+    const res=await deepSeek('审阅','off',[],false,'relay',0,'deepseek-flash',undefined,{
+      json:true,
+      maxRounds:3,
+      tools:[{type:'function',function:{name:'read_file',parameters:{type:'object'}}}],
+      onToolCall:async()=>({content:'let x = 1'})
+    })
+    assert.equal(round,3)
+    assert.equal(JSON.parse(res.text).verdict,'ready')
+  }
+  // v464: malformed JSON tool arguments return error to model without executing tool
+  {
+    let round=0, executed=0
+    global.fetch=async(url,opts)=>{
+      round++
+      const b=JSON.parse(opts.body)
+      if(round===1){
+        return Response.json({choices:[{finish_reason:'tool_calls',message:{content:'',tool_calls:[{id:'bad1',type:'function',function:{name:'read_file',arguments:'{bad json'}}]}}]})
+      }
+      if(round===2){
+        const toolMsg=b.messages.find(m=>m.role==='tool'&&m.tool_call_id==='bad1')
+        assert.ok(toolMsg&&toolMsg.content.includes('JSON 解析失败'))
+        return Response.json({choices:[{finish_reason:'stop',message:{content:'已修正并完成'}}]})
+      }
+      assert.fail('unexpected extra round')
+    }
+    const res=await deepSeek('容错测试','off',[],false,'relay',0,'deepseek-flash',undefined,{
+      tools:[{type:'function',function:{name:'read_file',parameters:{type:'object'}}}],
+      onToolCall:async()=>{executed++;return {ok:true}}
+    })
+    assert.equal(executed,0)
+    assert.equal(res.text,'已修正并完成')
+  }
+  // v471: json:true defaults to max_tokens:4096 and respects maxTokens up to 8192
+  {
+    const seenMax=[]
+    global.fetch=async(url,opts)=>{
+      seenMax.push(JSON.parse(opts.body).max_tokens)
+      return Response.json({choices:[{finish_reason:'stop',message:{content:'{"ok":true}'}}]})
+    }
+    await deepSeek('默认上限','off',[],false,'brain',0,'deepseek-flash',undefined,{json:true})
+    await deepSeek('指定6000','off',[],false,'brain',0,'deepseek-flash',undefined,{json:true,maxTokens:6000})
+    await deepSeek('超限钳制','off',[],false,'brain',0,'deepseek-flash',undefined,{json:true,maxTokens:99999})
+    assert.deepEqual(seenMax,[4096,6000,8192])
+  }
+  {
+    const received=[]
+    global.fetch=async()=>new Response('data: {"choices":[{"delta":{"content":"partial"}}]}\n\n',{headers:{'content-type':'text/event-stream'}})
+    const result=await deepSeek('cut','low',[],false,'relay',0,'deepseek-flash',undefined,{onDelta:c=>received.push(c)})
+    assert.deepEqual(received,['partial'])
+    assert.match(result.error,/提前中断/)
+    assert.equal(result.text,undefined)
+  }
+  // v495: premature SSE disconnect with partial tool_calls blocks execution
+  {
+    let executed=0
+    global.fetch=async()=>{
+      const sse=[
+        'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"p1","function":{"name":"read_file","arguments":"{\\"path\\":\\"a.txt\\""}}]}}]}\n\n'
+      ]
+      const stream=new ReadableStream({start(ctrl){for(const s of sse)ctrl.enqueue(new TextEncoder().encode(s));ctrl.close()}})
+      return new Response(stream,{status:200,headers:{'content-type':'text/event-stream'}})
+    }
+    const r=await deepSeek('断流工具测试','low',[],false,'relay',0,'deepseek-flash',undefined,{
+      tools:[{type:'function',function:{name:'read_file',parameters:{type:'object'}}}],
+      onDelta:()=>{},
+      onToolCall:async()=>{executed++;return {ok:true}}
+    })
+    assert.equal(executed,0)
+    assert.match(r.error,/不完整/)
+  }
+  // v495: local tool exception returned to model instead of disguised network error
+  {
+    let round=0
+    global.fetch=async(_url,opts)=>{
+      round++
+      const b=JSON.parse(opts.body)
+      if(round===1){
+        return Response.json({choices:[{finish_reason:'tool_calls',message:{content:'',tool_calls:[{id:'err1',type:'function',function:{name:'read_file',arguments:'{"path":"boom"}'}}]}}]})
+      }
+      const tm=b.messages.find(m=>m.role==='tool'&&m.tool_call_id==='err1')
+      assert.ok(tm&&tm.content.includes('本地工具执行异常')&&tm.content.includes('EACCES boom'))
+      return Response.json({choices:[{finish_reason:'stop',message:{content:'已收到工具错误并继续'}}]})
+    }
+    const r=await deepSeek('工具异常隔离','off',[],false,'relay',0,'deepseek-flash',undefined,{
+      tools:[{type:'function',function:{name:'read_file',parameters:{type:'object'}}}],
+      onToolCall:async()=>{throw new Error('EACCES boom')}
+    })
+    assert.equal(r.text,'已收到工具错误并继续')
+  }
+  // v495: hysteresis dual-watermark pruning skips re-pruning during 3-round cooldown under 96K
+  {
+    let round=0
+    const seenSizes=[]
+    global.fetch=async(_url,opts)=>{
+      round++
+      const b=JSON.parse(opts.body)
+      const t1=b.messages.find(m=>m.role==='tool'&&m.tool_call_id==='h1')
+      const t2=b.messages.find(m=>m.role==='tool'&&m.tool_call_id==='h2')
+      if(t1||t2)seenSizes.push({round,t1:t1?.content.length||0,t2:t2?.content.length||0})
+      if(round<=5){
+        return Response.json({choices:[{finish_reason:'tool_calls',message:{content:'',tool_calls:[{id:`h${round}`,type:'function',function:{name:'read_file',arguments:'{}'}}]}}]})
+      }
+      return Response.json({choices:[{finish_reason:'stop',message:{content:'hysteresis ok'}}]})
+    }
+    await deepSeek('迟滞测试','off',[],false,'relay',0,'deepseek-flash',undefined,{
+      tools:[{type:'function',function:{name:'read_file',parameters:{type:'object'}}}],
+      onToolCall:async()=>({relPath:'big.txt',content:'x'.repeat(23500)})
+    })
+    const atR4=seenSizes.find(s=>s.round===4)
+    const atR5=seenSizes.find(s=>s.round===5)
+    assert.ok(atR4&&atR4.t1<2000,'round 4 should have pruned h1 once total crossed 68K')
+    assert.ok(atR5&&atR5.t2>20000,'round 5 should skip re-pruning h2 during cooldown below 96K')
+  }
+  console.log('DeepSeek mocked requests, SSE streaming, tool loop, permissions, errors, stdin, cancellation and v495 hysteresis OK')
+} finally {
+  process.env.HOME=original
+  fs.rmSync(tmp,{recursive:true,force:true})
+}

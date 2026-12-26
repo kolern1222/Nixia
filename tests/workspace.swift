@@ -1,0 +1,78 @@
+// Isolated v4.2 records and real ledger transactions. No model calls.
+let spaceDir=URL(fileURLWithPath:CommandLine.arguments[1]).appendingPathComponent("workspaces")
+let oldDB=try Ledger(folder:spaceDir)
+var oldJob=Job()
+oldJob.record(Plan(runner:.brain,text:"桌宠动画"))
+oldJob.steps=[RelayStep(plan:oldJob.draft,status:.received,output:"已交付首版")]
+try oldDB.write(oldJob)
+let ws=Coordinator(folder:spaceDir)
+assert(ws.spaces.isEmpty && ws.rootJobs.count==1)
+ws.select(ws.jobs[0])
+let branch=ws.openSideChat(from:ws.step,excerpt:"局部讨论")!
+ws.switchTo(ws.rootJobs[0])
+ws.bindWorkspace(spaceDir)
+ws.nameSpace("妮夏开发")
+let homeSpace=ws.space!
+assert(ws.jobs.allSatisfy{$0.workspaceID==homeSpace.id})
+ws.newSpaceTask(homeSpace)
+assert(ws.job.steps.isEmpty && ws.draft.text.isEmpty && ws.selectedContextIds.isEmpty)
+assert(ws.effectiveWorkspacePath==homeSpace.path && ws.draft.runner == .brain)
+ws.draft.text="统一额度面板"
+ws.save()
+let secondID=ws.job.id
+let newTeam=ProjectRoute(light:true,heliumReview:true,neonLead:true)
+ws.assign(newTeam)
+assert(ws.jobs.allSatisfy{$0.draft.route==newTeam})
+assert(ws.jobs.first{$0.id==oldJob.id}!.steps[0].plan.chain == ProjectRoute())
+ws.newDraft(text:"独立任务",via:.brain)
+ws.save()
+assert(ws.space==nil && ws.draft.chain == ProjectRoute())
+assert(ws.groups(matching:"妮夏").first?.tasks.count==2)
+ws.joinSpace(ws.spaces[0])
+assert(ws.draft.chain==newTeam)
+ws.nameSpace("桌宠工作室")
+let restart=Coordinator(folder:spaceDir)
+assert(restart.jobs.count==4 && restart.spaces.count==1)
+restart.select(restart.jobs.first{$0.id==secondID}!)
+assert(restart.draft.text=="统一额度面板" && restart.space?.name=="桌宠工作室")
+restart.setWorkspaceMode("readonly")
+restart.unbindWorkspace()
+assert(restart.jobs.allSatisfy{$0.workspacePath==nil} && restart.effectiveWorkspaceMode=="off")
+assert(restart.jobs.first{$0.id==branch.id}!.resolvedWorkspaceMode=="turbo")
+restart.bindWorkspace(spaceDir)
+restart.setWorkspaceMode("turbo")
+try preview(RelayView(desk:restart,m:m),980,660,"workspace-preview")
+var broken=restart.space!
+broken.name="绝不能落盘"
+do {try oldDB.save(broken,members:[Job()]);fatalError("expected rollback")}catch Ledger.Fault.invalidRecord{}
+let afterRollback=try oldDB.spaces()
+assert(afterRollback.first?.name=="桌宠工作室")
+var queued=restart.job
+queued.queuedAt=Date()
+try oldDB.write(queued)
+let queuedDesk=Coordinator(folder:spaceDir)
+queuedDesk.select(queuedDesk.rootJobs.first!)
+queuedDesk.assign(ProjectRoute())
+assert(queuedDesk.space?.route==newTeam && queuedDesk.banner.contains("排队"))
+print("4.3 workspace: legacy, branches, isolated drafts, members, rename, restore, rollback, queue OK")
+queuedDesk.select(queuedDesk.rootJobs.first{$0.id==oldJob.id}!)
+queuedDesk.detachTask()
+assert(queuedDesk.space==nil && queuedDesk.jobs.first{$0.id==branch.id}!.workspaceID==nil)
+queuedDesk.removeEmptySpace(homeSpace.id)
+assert(queuedDesk.spaces.count==1)
+queuedDesk.nameSpace("空工作区测试")
+let emptyID=queuedDesk.space!.id
+queuedDesk.detachTask()
+queuedDesk.removeEmptySpace(emptyID)
+let finalSpaces=try oldDB.spaces()
+assert(finalSpaces.count==1 && finalSpaces[0].id==homeSpace.id)
+// 4.4.2: 子私聊在排队时不允许删除父任务
+var queuedChild=queuedDesk.jobs.first{$0.id==branch.id}!
+queuedChild.queuedAt=Date()
+try oldDB.write(queuedChild)
+let delGuard=Coordinator(folder:spaceDir)
+delGuard.select(delGuard.jobs.first{$0.id==oldJob.id}!)
+let countBeforeDelete=delGuard.jobs.count
+delGuard.delete()
+assert(delGuard.jobs.count==countBeforeDelete && delGuard.banner.contains("队列"))
+print("4.3+4.4.2 detach, empty workspace removal and queued child delete guard OK")

@@ -1,0 +1,263 @@
+
+// Persist a sibling checkpoint, then complete only the faster runner.
+let parallel492=Coordinator(folder:directory.appendingPathComponent("parallel492"))
+m.limits=Limits()
+m.info=["at":Date().timeIntervalSince1970*1000,"left":90,"weekly":75]
+parallel492.newDraft(text:"parallel-checkpoint-492",via:.deepseek)
+parallel492.setWorkspaceMode("off")
+parallel492.nameSpace("保存检查")
+let space492=parallel492.space!
+let message492=WorkMail(recipient:"Flash",body:"check",excerpt:"")
+assert(parallel492.postMail(message492)==nil)
+parallel492.parallelMode=true
+parallel492.parallelPeers=[ParallelPeer(runner:.acp)]
+parallel492.submitParallel()
+assert(parallel492.busy && parallel492.job.steps.count==2)
+let owner492=parallel492.job.id
+var other492=parallel492.job.steps[1]
+other492.output="stored sibling stream"
+try parallel492.store!.writeSteps([(ord:1,step:other492)],jobId:owner492,updated:Date())
+parallel492.jobLastWrite[owner492]=Date()
+parallel492.newSpaceTask(space492)
+assert(parallel492.job.id != owner492 && parallel492.mailRows.contains{$0.id==message492.id})
+assert(parallel492.archiveMail(message492.id) != nil)
+waitForTask{parallel492.jobs.first{$0.id==owner492}?.steps.first?.status == .received}
+let partial492=try parallel492.store!.read().first{$0.id==owner492}!
+assert(partial492.steps.count==2 && partial492.steps[1]==other492)
+waitForTask{!parallel492.anyBusy}
+let final492=try parallel492.store!.read().first{$0.id==owner492}!
+assert(final492.steps.allSatisfy{$0.status == .received && !$0.output.isEmpty})
+assert(parallel492.archiveMail(message492.id)==nil)
+print("v492 sibling checkpoint survives actual parallel completion and background archive OK")
+
+let lane493=Coordinator(folder:directory.appendingPathComponent("lane493"))
+lane493.newDraft(text:"parallel-checkpoint-492",via:.deepseek)
+lane493.setWorkspaceMode("off")
+var history493=lane493.job
+let old493=RelayStep(plan:Plan(runner:.agy,text:"old"),status:.opened)
+history493.steps=[old493]
+assert(lane493.persist(history493))
+lane493.parallelMode=true
+lane493.parallelPeers=[ParallelPeer(runner:.acp)]
+lane493.submitParallel()
+lane493.shown=old493.id
+assert(lane493.canStopCurrent && !lane493.canStopStep(old493.id))
+let target493=lane493.job.steps.last!.id
+lane493.stopStep(target493)
+assert(!lane493.phase.contains("正在停止"))
+assert(!lane493.canStopStep(target493) && lane493.canStopCurrent)
+waitForTask{!lane493.busy}
+assert(lane493.job.steps[1].status == .received && lane493.job.steps[2].status == .stopped)
+print("v493 historical selection and independent cancellation OK")
+
+let folder494=directory.appendingPathComponent("fault494")
+let db494=folder494.appendingPathComponent("tasks.sqlite").path
+let owner494=Coordinator(folder:folder494)
+func blockFinal494(_ block:Bool) {
+    rawSQL(db494){ h in
+        let sql=block ? "CREATE TRIGGER fail494 BEFORE INSERT ON step WHEN json_extract(CAST(NEW.payload AS TEXT),'$.status')='received' BEGIN SELECT RAISE(ABORT,'fail'); END" : "DROP TRIGGER fail494"
+        assert(sqlite3_exec(h,sql,nil,nil,nil)==SQLITE_OK)
+    }
+}
+for queued494 in [false,true] {
+    blockFinal494(true)
+    let text494=queued494 ? "queue save fault" : "foreground save fault"
+    let id494:UUID
+    if queued494 {
+        schedule(owner494,text494)
+        id494=owner494.waiting.first!.id
+        owner494.beginQueue()
+        assert(owner494.active != nil)
+    }else{
+        owner494.newDraft(text:text494,via:.deepseek)
+        owner494.setWorkspaceMode("off")
+        id494=owner494.job.id
+        owner494.submit()
+        assert(owner494.busy)
+    }
+    waitForTask{owner494.active==nil && !owner494.anyBusy}
+    let result494=owner494.jobs.first{$0.id==id494}!.steps.last!
+    assert(result494.status == .received && !result494.output.isEmpty)
+    assert(owner494.unsavedResults[id494]==[result494.id])
+    owner494.retryResults()
+    assert(!owner494.fault.isEmpty)
+    owner494.delete(jobId:id494)
+    assert(owner494.jobs.contains{$0.id==id494})
+    owner494.newDraft(text:"untouched draft",via:.deepseek)
+    assert(owner494.persist(owner494.job) && !owner494.fault.isEmpty)
+    blockFinal494(false)
+    owner494.retryResults()
+    assert(owner494.fault.isEmpty && owner494.draft.text=="untouched draft" && !owner494.automatic)
+    var late494=result494
+    late494.status = .running
+    late494.output="stale"
+    try owner494.store!.writeSteps([(0,late494),(1,RelayStep(plan:late494.plan))],jobId:id494,updated:Date())
+    let saved494=try owner494.store!.read().first{$0.id==id494}!
+    assert(saved494.steps==[result494] && saved494.queuedAt==nil)
+}
+print("v494 foreground and queue result retry, draft preservation and stale checkpoints OK")
+
+let dir497=directory.appendingPathComponent("guard497")
+let desk497=Coordinator(folder:dir497)
+desk497.newDraft(text:"original",via:.deepseek)
+desk497.bindWorkspace(v496Repo)
+desk497.setWorkspaceMode("turbo")
+desk497.submit(asyncGit:true)
+assert(desk497.preparingGit)
+desk497.draft.text="later draft"
+waitForTask{!desk497.preparingGit}
+assert(desk497.draft.text=="later draft" && desk497.job.steps.isEmpty && !desk497.busy)
+desk497.parallelMode=true
+desk497.parallelPeers=[ParallelPeer(runner:.acp)]
+desk497.submitParallel(asyncGit:true)
+assert(desk497.preparingGit)
+desk497.attachedFiles=[AttachedFile(path:"test",fullPath:"test",content:"new",bytes:3)]
+waitForTask{!desk497.preparingGit}
+assert(desk497.attachedFiles.count==1 && desk497.job.steps.isEmpty && !desk497.busy)
+desk497.compactingJobIds.insert(desk497.job.id)
+assert(!desk497.executionAllowed)
+desk497.compactingJobIds.removeAll()
+var job497=Job()
+job497.draft=Plan(runner:.codex,model:"small",text:"test")
+var step497=RelayStep(plan:Plan(runner:.codex,model:"large",text:"old"),status:.received)
+step497.usage=InputUsage(input:2200,cached:0,output:200,contextWindow:512000)
+step497.worktreePath=Coordinator.worktreeRootDir.appendingPathComponent("missing497").path
+job497.steps=[step497]
+assert(desk497.contextBudgetInfo(for:job497).modelLimit==200000)
+assert(desk497.persist(job497))
+desk497.select(job497)
+let path497=dir497.appendingPathComponent("tasks.sqlite").path
+rawSQL(path497){h in
+    assert(sqlite3_exec(h,"CREATE TRIGGER fail497 BEFORE INSERT ON step BEGIN SELECT RAISE(ABORT,'fail'); END",nil,nil,nil)==SQLITE_OK)
+}
+desk497.cleanupWorktree(step497.id)
+assert(desk497.unsavedResults[job497.id]==[step497.id] && desk497.job.steps[0].worktreeCleaned==true)
+assert(!desk497.canMutateGit)
+rawSQL(path497){h in assert(sqlite3_exec(h,"DROP TRIGGER fail497",nil,nil,nil)==SQLITE_OK)}
+desk497.retryResults()
+let saved497=try desk497.store!.read().first{$0.id==job497.id}!
+assert(saved497.steps[0].worktreeCleaned==true && desk497.unsavedResults.isEmpty)
+print("v497 async send, parallel attachments, compaction guard, model window and worktree retry OK")
+
+// The confirmation belongs to the repository that produced the row, even after a refresh.
+let repo498=directory.appendingPathComponent("git498")
+let repoOther498=directory.appendingPathComponent("other498")
+let odd498="new -> name\t中文.txt"
+for base in [repo498,repoOther498] {
+    try FileManager.default.createDirectory(at:base,withIntermediateDirectories:true)
+    for args in [["init"],["config","user.email","test@example.com"],["config","user.name","test"]] {
+        assert(gitWT(base.path,args).code==0)
+    }
+    try "one\ntwo\nthree\nfour\nfive\nsix\n".write(to:base.appendingPathComponent("old.txt"),atomically:true,encoding:.utf8)
+    assert(gitWT(base.path,["add","old.txt"]).code==0)
+    assert(gitWT(base.path,["commit","-m","init"]).code==0)
+    try "preserve".write(to:base.appendingPathComponent("same.txt"),atomically:true,encoding:.utf8)
+}
+let base498=gitWT(repo498.path,["rev-parse","HEAD"]).out.trimmingCharacters(in:.whitespacesAndNewlines)
+assert(gitWT(repo498.path,["mv","old.txt",odd498]).code==0)
+try "one\ntwo\nthree\nfour\nfive\nsix\nseven\n".write(to:repo498.appendingPathComponent(odd498),atomically:true,encoding:.utf8)
+assert(gitWT(repo498.path,["add",odd498]).code==0)
+let changes498=GitDiffHelper.loadChanges(repo498.path)
+assert(changes498.contains{$0.path==odd498 && $0.oldPath=="old.txt" && $0.added==1})
+let stale498=changes498.first{$0.path=="same.txt"}!
+let wb498=WorkbenchController()
+wb498.gitRoot=GitDiffHelper.findGitRoot(repoOther498.path)
+assert(!wb498.revertGitFile(stale498,workspace:repoOther498.path))
+var answer498:Bool?
+wb498.revertGitFileAsync(stale498,workspace:repoOther498.path){answer498=$0}
+waitForTask{answer498 != nil}
+assert(answer498==false && FileManager.default.fileExists(atPath:repoOther498.appendingPathComponent("same.txt").path))
+assert(gitWT(repo498.path,["add","same.txt"]).code==0)
+assert(gitWT(repo498.path,["commit","-m","add and rename"]).code==0)
+let compare498=GitDiffHelper.loadChanges(repo498.path,baseRef:base498)
+assert(compare498.contains{$0.path==odd498 && $0.added==1 && $0.oldPath=="old.txt"})
+let added498=compare498.first{$0.path=="same.txt"}!
+assert(GitDiffHelper.revertFile(repo498.path,file:added498))
+assert(gitWT(repo498.path,["diff","--cached","--quiet"]).code==0)
+assert(!FileManager.default.fileExists(atPath:repo498.appendingPathComponent("same.txt").path))
+print("v498 rename stats, comparison index and stale revert guards OK")
+
+let folder498=directory.appendingPathComponent("recover498")
+let path498=folder498.appendingPathComponent("tasks.sqlite").path
+let live498=try Ledger(folder:folder498)
+var result498=Job()
+result498.steps=[RelayStep(plan:Plan(runner:.deepseek,text:"test")),RelayStep(plan:Plan(runner:.acp,text:"sibling"))]
+try live498.write(result498)
+let id498=result498.steps[0].id
+result498.steps[0].status = .received
+result498.steps[0].output="saved after crash"
+rawSQL(path498){h in assert(sqlite3_exec(h,"CREATE TRIGGER fail498 BEFORE INSERT ON step BEGIN SELECT RAISE(ABORT,'fail'); END",nil,nil,nil)==SQLITE_OK)}
+do{
+    try live498.write(result498,changedSteps:[id498],protectResult:true)
+    assertionFailure("write should fail")
+}catch{}
+let pending498=PendingResults(folder:folder498)
+let corrupt498=pending498.directory.appendingPathComponent("broken.json")
+try "broken".write(to:corrupt498,atomically:true,encoding:.utf8)
+let blocked498=try Ledger(folder:folder498)
+let restored498=try blocked498.restore().first!
+assert(restored498.steps[0]==result498.steps[0] && restored498.steps[1].status == .interrupted)
+assert(blocked498.pendingOnLoad[result498.id]?.contains(id498)==true && blocked498.skippedRecovery==1)
+rawSQL(path498){h in assert(sqlite3_exec(h,"DROP TRIGGER fail498",nil,nil,nil)==SQLITE_OK)}
+let complete498=try Ledger(folder:folder498)
+let recovered498=try complete498.restore().first!
+assert(recovered498.steps[0]==result498.steps[0] && recovered498.steps[1].status == .interrupted)
+let files498=try FileManager.default.contentsOfDirectory(atPath:pending498.directory.path)
+assert(files498==["broken.json"])
+try pending498.save(result498,ids:[id498],previous:[])
+result498.steps[0].output="newer disk record"
+try live498.write(result498,changedSteps:[id498])
+try pending498.save(recovered498,ids:[id498],previous:[])
+let newer498=try Ledger(folder:folder498).restore().first!
+assert(newer498.steps[0].output=="newer disk record")
+print("v498 failed write restart, sibling interruption, corrupt file isolation and stale replay OK")
+
+let compact499=Data("{\"usage\":{\"input\":72,\"cached\":5}}\n{\"error\":\"timeout\"}\n".utf8)
+assert(Coordinator.compactResponse(compact499).usage?.input==72)
+assert(Coordinator.compactResponse(compact499).text==nil)
+let done499=compact499+Data("{\"done\":true,\"text\":\"ok\",\"usage\":{\"input\":72,\"cached\":5}}\n".utf8)
+assert(Coordinator.compactResponse(done499).usage?.input==72 && Coordinator.compactResponse(done499).text=="ok")
+let desk499=Coordinator(folder:directory.appendingPathComponent("snap499"))
+desk499.newDraft(text:"retry snapshot",via:.deepseek)
+desk499.bindWorkspace(v496Repo)
+desk499.setWorkspaceMode("turbo")
+let loose499=v496Repo.appendingPathComponent("loose-local.txt")
+let deleted499=v496Repo.appendingPathComponent("deleted-local.txt")
+try "original".write(to:loose499,atomically:true,encoding:.utf8)
+try "deleted".write(to:deleted499,atomically:true,encoding:.utf8)
+desk499.submit(asyncGit:true)
+waitForTask{!desk499.preparingGit && !desk499.busy}
+let original499=desk499.job.steps.last!
+assert(original499.untrackedBackup?["loose-local.txt"] != nil)
+try "modified".write(to:loose499,atomically:true,encoding:.utf8)
+try FileManager.default.removeItem(at:deleted499)
+desk499.rollbackStep(original499.id)
+let looseResult499=try String(contentsOf:loose499,encoding:.utf8)
+let deletedResult499=try String(contentsOf:deleted499,encoding:.utf8)
+assert(looseResult499=="original" && deletedResult499=="deleted")
+desk499.retryStep(original499.id,bypassQuota:true)
+assert(desk499.preparingGit)
+desk499.draft.text="keep this"
+waitForTask{!desk499.preparingGit && !desk499.busy}
+assert(desk499.job.steps.count==1 && desk499.draft.text=="keep this")
+desk499.retryStep(original499.id,bypassQuota:true)
+waitForTask{!desk499.preparingGit && !desk499.busy}
+assert(desk499.job.steps.count==2 && desk499.job.steps.last?.untrackedBackup?["loose-local.txt"] != nil)
+print("v499 rollback of modified and deleted untracked files, async retry and usage fallback OK")
+let queued499=Coordinator(folder:directory.appendingPathComponent("queued499"))
+queued499.newDraft(text:"queued snapshot",via:.deepseek)
+queued499.bindWorkspace(v496Repo)
+queued499.setWorkspaceMode("turbo")
+let queuedJob499=queued499.job.id
+queued499.enqueue()
+queued499.beginQueue()
+assert(queued499.worker?.preparingGit==true && queued499.active?.id==queuedJob499)
+let oldWorker499=queued499.worker!
+queued499.stopQueue()
+assert(queued499.active==nil && queued499.waiting.first?.id==queuedJob499)
+queued499.beginQueue()
+waitForTask{queued499.active==nil}
+assert(oldWorker499.job.steps.isEmpty && !oldWorker499.busy)
+assert(queued499.jobs.first{$0.id==queuedJob499}?.steps.count==1)
+assert(queued499.jobs.first{$0.id==queuedJob499}?.steps.first?.status == .received)
+print("v499 queued async snapshot, stop during preparation and single restart OK")

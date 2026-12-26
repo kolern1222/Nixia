@@ -1,0 +1,35 @@
+# Build outputs & locks
+DragonPet
+DragonPet.next
+.build-lock
+
+# Generated test previews & launcher bundle artifacts
+*-preview.png
+routes.png
+switch-*.png
+night.gif
+launcher/Nixia.app/
+launcher/Nixia.icns
+launcher/Nixia.iconset/
+
+# Python & macOS noise
+__pycache__/
+*.pyc
+.DS_Store
+
+# Never commit machine state or credentials
+dist/
+*.app/
+.env*
+secrets*.json
+*.pem
+*.p12
+*.key
+*.sqlite*
+*.db*
+*.log
+*.jsonl
+runtime/
+PendingResults/
+UntrackedBackup/
+*.zip
