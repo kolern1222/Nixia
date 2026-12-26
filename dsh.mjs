@@ -65,7 +65,7 @@ export async function runDSH(text,emit,signal,bin=executable,model='',effort='',
         cwd:runCwd,detached:true,env:buildChildEnv(),
         stdio:['pipe','pipe','pipe']
       })
-      let body='',detail='',truncated=false,killer,stopped=false,settled=false,idleTimer=null
+      let awaitingApproval=false,body='',detail='',truncated=false,killer,stopped=false,settled=false,idleTimer=null
       function cancel(){
         if(stopped || settled)return
         stopped=true
@@ -81,7 +81,15 @@ export async function runDSH(text,emit,signal,bin=executable,model='',effort='',
       signal?.addEventListener('abort',cancel,{once:true})
       proc.stdin.on('error',()=>{})
       proc.stderr.setEncoding('utf8')
-      proc.stderr.on('data',data=>{resetIdle();detail=(detail+data).slice(-4096)})
+      proc.stderr.on('data',data=>{
+        resetIdle()
+        detail=(detail+data).slice(-4096)
+        if(!stopped && permArgs.includes('ask') &&
+          /(?:\b(?:waiting for (?:user )?approval|approval required|approve\b[^\n]{0,100})|等待审批|是否批准)\s*[:?？]?\s*[\[(]y(?:es)?\/n(?:o)?[\])]\s*[:?？]?\s*$/i.test(detail)){
+          awaitingApproval=true
+          cancel()
+        }
+      })
       proc.stdout.setEncoding('utf8')
       proc.stdout.on('data',data=>{
         resetIdle()
@@ -108,6 +116,10 @@ export async function runDSH(text,emit,signal,bin=executable,model='',effort='',
         if(killer)await killer
         if(stopped){
           if(signal?.aborted){const err=new Error('DSH 已中断，请核对后再试。');err.name='AbortError';return reject(err)}
+          if(awaitingApproval){
+            const hint='DSH 正在等待审批，请在 DSH 桌面处理。'
+            return body.trim()?resolve(body.trim()+'\n（任务中断，'+hint+'）'):reject(new Notice(hint))
+          }
           return reject(new Notice('DSH 已中断或超时，请核对后再试。'))
         }
         if(!body.trim()){
