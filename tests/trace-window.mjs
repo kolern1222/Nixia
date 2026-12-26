@@ -16,3 +16,12 @@ assert.equal(tracker.traces.length,160)
 const boundary=n=>'a'.repeat(n-1)+'🌃'
 const final=tracker.record({id:boundary(120),title:boundary(120),detail:boundary(300),output:boundary(2000)})
 for(const field of ['id','title','detail','output'])assert.equal(final[field].isWellFormed(),true,field)
+
+const {extractAcpText}=await import('../tool-traces.mjs')
+let touched=0
+const longPreview=extractAcpText(['x'.repeat(2001),{get text(){touched++;return 'unused'}}])
+assert.equal(touched,0)
+assert.equal(longPreview.length,2000)
+assert.equal(extractAcpText(['',{text:'一'},{content:{text:'二'}},null]),'\n一\n二')
+assert.equal(extractAcpText(['x'.repeat(1998),'🌃','later']),'x'.repeat(1998)+'\n')
+assert.equal(extractAcpText({output:'y'.repeat(2500)}).length,2000)

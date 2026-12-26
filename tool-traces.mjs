@@ -16,21 +16,25 @@ export function mapToolKind(raw){
   return 'tool'
 }
 
+const outputLimit=2000
 export function extractAcpText(content){
-  if(!content)return ''
-  if(typeof content==='string')return content
-  if(Array.isArray(content)){
-    const parts=[]
-    for(const item of content){
-      if(typeof item==='string')parts.push(item)
-      else if(typeof item?.text==='string')parts.push(item.text)
-      else if(typeof item?.content?.text==='string')parts.push(item.content.text)
-    }
-    return parts.join('\n')
+  if(!Array.isArray(content)){
+    const value=typeof content==='string'?content:
+      typeof content?.text==='string'?content.text:content?.output
+    return typeof value==='string'?textPrefix(value,outputLimit):''
   }
-  if(typeof content?.text==='string')return content.text
-  if(typeof content?.output==='string')return content.output
-  return ''
+  let result='',first=true
+  for(const item of content){
+    const value=typeof item==='string'?item:
+      typeof item?.text==='string'?item.text:item?.content?.text
+    if(typeof value!=='string')continue
+    if(!first)result+='\n'
+    first=false
+    const left=outputLimit-result.length
+    result+=textPrefix(value,left)
+    if(value.length>=left)break
+  }
+  return result
 }
 
 export function summarizeRawInput(raw){
@@ -49,15 +53,15 @@ export function createToolTracker(emit){
   let sequence=0
   function record(ev){
     if(!ev||typeof ev!=='object')return null
-    let id=textPrefix(String(ev.id||"").toWellFormed(),120)
+    let id=textPrefix(String(ev.id||""),120).toWellFormed()
     if(!id){do{id=`tool-${++sequence}`}while(byId.has(id))}
     const prev=byId.get(id)
     const merged={
       id,
       kind:ev.kind||prev?.kind||'tool',
-      title:textPrefix(String(ev.title??prev?.title??'工具调用').toWellFormed(),120),
-      ...(ev.detail!=null||prev?.detail!=null?{detail:textPrefix(String(ev.detail??prev?.detail??'').toWellFormed(),300)}:{}),
-      ...(ev.output!=null||prev?.output!=null?{output:textPrefix(String(ev.output??prev?.output??'').toWellFormed(),2000)}:{}),
+      title:textPrefix(String(ev.title??prev?.title??'工具调用'),120).toWellFormed(),
+      ...(ev.detail!=null||prev?.detail!=null?{detail:textPrefix(String(ev.detail??prev?.detail??''),300).toWellFormed()}:{}),
+      ...(ev.output!=null||prev?.output!=null?{output:textPrefix(String(ev.output??prev?.output??''),outputLimit).toWellFormed()}:{}),
       ...(typeof ev.exitCode==='number'?{exitCode:ev.exitCode}:typeof prev?.exitCode==='number'?{exitCode:prev.exitCode}:{}),
       ...(typeof ev.durationMs==='number'?{durationMs:ev.durationMs}:typeof prev?.durationMs==='number'?{durationMs:prev.durationMs}:{}),
       status:ev.status||prev?.status||'running'
