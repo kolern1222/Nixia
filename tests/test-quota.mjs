@@ -184,3 +184,4 @@ try {
 } finally {process.env.HOME=oldHome;fs.rmSync(root,{recursive:true,force:true})}
 await import('./usage-process.mjs')
 await import('./monitor-cache.mjs')
+await import('./monitor-partial.mjs')

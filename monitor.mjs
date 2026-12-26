@@ -231,7 +231,7 @@ function ingest(f){
       filePos+=n
     }
     a.offset=committedOffset
-    if(committedOffset>=f.size || (state==='skip' && filePos>=f.size)){a.size=f.size;a.time=f.mtimeMs}
+    if(filePos>=f.size){a.size=f.size;a.time=f.mtimeMs}
     cacheDirty=true
   }finally{if(fd!==undefined)fs.closeSync(fd)}
   return a

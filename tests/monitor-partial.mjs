@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict'
+import {execFileSync} from 'node:child_process'
+import fs from 'node:fs'
+import path from 'node:path'
+import os from 'node:os'
+const home=fs.mkdtempSync(path.join(os.tmpdir(),'nx-partial-'))
+try{
+  const folder=path.join(home,'.codex','sessions')
+  fs.mkdirSync(folder,{recursive:true})
+  const old=path.join(folder,'old.jsonl'),recent=path.join(folder,'new.jsonl')
+  const line=(total,tokens)=>JSON.stringify({type:'event_msg',timestamp:new Date().toISOString(),payload:{
+    type:'token_count',info:{model_context_window:100,total_token_usage:{total_tokens:total},last_token_usage:{input_tokens:tokens}}
+  }})+'\n'
+  const snap=()=>JSON.parse(execFileSync(process.execPath,['monitor.mjs','--once'],{env:{HOME:home},encoding:'utf8'}))
+  fs.writeFileSync(old,line(10,20))
+  const past=(Date.now()-600000)/1000
+  fs.utimesSync(old,past,past)
+  const last=line(80,70)
+  fs.writeFileSync(recent,line(50,40)+last.slice(0,60))
+  const first=snap()
+  assert.equal(first.ctx,40)
+  assert.equal(first.history.at(-1),60)
+  assert(!first.idle)
+  fs.appendFileSync(recent,last.slice(60))
+  const next=snap()
+  assert.equal(next.ctx,70)
+  assert.equal(next.history.at(-1),90)
+  fs.writeFileSync(recent,line(15,9))
+  assert.equal(snap().history.at(-1),25)
+  console.log('Monitor partial JSONL, append, restart and shrink OK')
+}finally{fs.rmSync(home,{recursive:true,force:true})}
