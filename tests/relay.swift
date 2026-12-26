@@ -789,6 +789,18 @@ assert(shellCode == 0,"Unexpected shell exit code: \(shellCode)")
 assert(shellOut.contains("STDOUT_OK") && shellOut.contains("已截断"),"Unexpected shell output tail")
 assert(shellOut.count <= 16_020,"Shell output exceeded cap: \(shellOut.count)")
 
+// A background descendant holds both output descriptors for five seconds.
+do {
+    var finished=false
+    ShellSnippetRunner.run(code:"/bin/sh -c 'sleep 5 & echo parent-done'",cwd:CommandLine.arguments[1]){code,out in
+        assert(code==0 && out.contains("parent-done"))
+        finished=true
+    }
+    let until=Date().addingTimeInterval(4)
+    while !finished && Date()<until {RunLoop.current.run(until:Date().addingTimeInterval(0.05))}
+    assert(finished)
+}
+
 // Exact Brain per-provider usage + auxUsage + 5-section localCompactSummary
 var exactJob=Job()
 var bStep=RelayStep(plan:Plan(runner:.brain,text:"设计并落地模块"))

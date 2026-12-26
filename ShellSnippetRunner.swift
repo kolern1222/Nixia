@@ -3,56 +3,29 @@ import SwiftUI
 enum ShellSnippetRunner {
     static func terminateTree(_ proc:Process){
         let pid=proc.processIdentifier
-        if pid > 0 {
-            DispatchQueue.global(qos:.utility).async{
-                let killKids=Process()
-                killKids.executableURL=URL(fileURLWithPath:"/usr/bin/pkill")
-                killKids.arguments=["-TERM","-P",String(pid)]
-                killKids.standardOutput=FileHandle.nullDevice
-                killKids.standardError=FileHandle.nullDevice
-                try? killKids.run()
-                killKids.waitUntilExit()
-                if proc.isRunning {proc.terminate()}
-            }
-        } else if proc.isRunning {
-            proc.terminate()
+        guard pid>0 else{
+            if proc.isRunning {proc.terminate()}
+            return
         }
-        if pid > 0 {
-            DispatchQueue.global(qos:.utility).asyncAfter(deadline:.now()+0.6){
-                if proc.isRunning {
-                    let hardKids=Process()
-                    hardKids.executableURL=URL(fileURLWithPath:"/usr/bin/pkill")
-                    hardKids.arguments=["-KILL","-P",String(pid)]
-                    hardKids.standardOutput=FileHandle.nullDevice
-                    hardKids.standardError=FileHandle.nullDevice
-                    try? hardKids.run()
-                    hardKids.waitUntilExit()
-                    kill(pid,SIGKILL)
-                }
-            }
+        func signalChildren(_ signal:String){
+            let children=Process()
+            children.executableURL=URL(fileURLWithPath:"/usr/bin/pkill")
+            children.arguments=[signal,"-P",String(pid)]
+            children.standardOutput=FileHandle.nullDevice
+            children.standardError=FileHandle.nullDevice
+            do{try children.run();children.waitUntilExit()}catch{return}
         }
-    }
-
-    static func drainPipe(_ handle:FileHandle,cap:Int)->(data:Data,truncated:Bool){
-        var collected=Data()
-        collected.reserveCapacity(min(cap,4096))
-        var truncated=false
-        while true {
-            let chunk=handle.availableData
-            if chunk.isEmpty {break}
-            if collected.count < cap {
-                let remain=cap-collected.count
-                if chunk.count <= remain {
-                    collected.append(chunk)
-                } else {
-                    collected.append(chunk.prefix(remain))
-                    truncated=true
-                }
-            } else {
-                truncated=true
-            }
+        let queue=DispatchQueue.global(qos:.utility)
+        queue.async{
+            guard proc.isRunning else{return}
+            signalChildren("-TERM")
+            if proc.isRunning {proc.terminate()}
         }
-        return (collected,truncated)
+        queue.asyncAfter(deadline:.now()+0.6){
+            guard proc.isRunning else{return}
+            signalChildren("-KILL")
+            if proc.isRunning {kill(pid,SIGKILL)}
+        }
     }
 
     static func run(code:String,cwd:String,timeout:TimeInterval=60,maxStreamBytes:Int=24_000,onStart:((Process)->Void)?=nil,completion:@escaping (Int32,String)->Void){
@@ -78,20 +51,11 @@ enum ShellSnippetRunner {
         DispatchQueue.global(qos:.userInitiated).async{
             let deadline=DispatchWorkItem{if proc.isRunning {terminateTree(proc)}}
             DispatchQueue.global(qos:.utility).asyncAfter(deadline:.now()+timeout,execute:deadline)
-            let group=DispatchGroup()
-            var outRes:(data:Data,truncated:Bool)=(Data(),false)
-            var errRes:(data:Data,truncated:Bool)=(Data(),false)
-            group.enter()
-            DispatchQueue.global(qos:.userInitiated).async{
-                outRes=drainPipe(outPipe.fileHandleForReading,cap:maxStreamBytes)
-                group.leave()
-            }
-            group.enter()
-            DispatchQueue.global(qos:.userInitiated).async{
-                errRes=drainPipe(errPipe.fileHandleForReading,cap:maxStreamBytes)
-                group.leave()
-            }
-            group.wait()
+            let streams=ProcessOutput.drain(proc,streams:[
+                (outPipe.fileHandleForReading,maxStreamBytes),
+                (errPipe.fileHandleForReading,maxStreamBytes)
+            ])
+            let outRes=streams[0],errRes=streams[1]
             proc.waitUntilExit()
             deadline.cancel()
             let stdout=String(decoding:outRes.data,as:UTF8.self).trimmingCharacters(in:.whitespacesAndNewlines)
