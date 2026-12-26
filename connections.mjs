@@ -1,3 +1,4 @@
+import {addAbortSignal} from 'node:stream'
 import {spawn,execFile,execFileSync} from 'node:child_process'
 import {promisify} from 'node:util'
 import {createInterface} from 'node:readline'
@@ -623,6 +624,18 @@ export function spawnManaged(executable,args,options){
   monitor.once('error',()=>{void terminateGroup(proc)})
   proc.once('close',()=>monitor.stdin.end('closed\n'))
   return proc
+}
+
+export async function readRequest(signal,maxChars=Infinity){
+  const input=addAbortSignal(signal,process.stdin)
+  input.setEncoding('utf8')
+  let message=''
+  for await(const chunk of input){
+    message+=chunk
+    if(message.length>maxChars)throw new Notice('任务太长。')
+  }
+  signal.throwIfAborted()
+  return JSON.parse(message)
 }
 
 export function stopOnParentExit(stop){

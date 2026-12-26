@@ -1,6 +1,5 @@
-import {stopOnParentExit,connect,Notice} from './connections.mjs'
+import {readRequest,stopOnParentExit,connect,Notice} from './connections.mjs'
 import {pathToFileURL} from 'node:url'
-import fs from 'node:fs'
 const check=(ok,msg)=>{if(!ok)throw new Notice(msg)}
 const mismatch='原生会话与工程不匹配。'
 const incomplete='请先在原生端完成本轮，再重新读取。'
@@ -92,7 +91,10 @@ if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href){
   process.once('SIGTERM',stop)
   process.once('SIGINT',stop)
   try{
-    const req=JSON.parse(fs.readFileSync(0,'utf8'))
+    const req=await readRequest(controller.signal)
     console.log(JSON.stringify(await pull(req.session,req.path,connect,{vmRelaxed:req.vmRelaxed===true,signal:controller.signal})))
-  }catch(e){console.log(JSON.stringify({error:e instanceof Notice?e.message:'无法读取原生历史。'}))}
+  }catch(e){
+    if(controller.signal.aborted)process.exitCode=130
+    else console.log(JSON.stringify({error:e instanceof Notice?e.message:'无法读取原生历史。'}))
+  }
 }

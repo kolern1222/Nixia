@@ -4,7 +4,7 @@ export {createToolTracker,runBatchReadFiles}
 import {textPrefix} from './text.mjs'
 import {plan} from './brain.mjs'
 import {runDSH} from './dsh.mjs'
-import {stopOnParentExit,connect,initialize,Notice,validateWorkspace,resolveMode,readJailedFile,writeJailedFile,editJailedFile,listDirSafe,searchFilesSafeAsync,runShellTurbo,gitVerifySummary,isSensitivePath,isCoreProtectedPath} from './connections.mjs'
+import {readRequest,stopOnParentExit,connect,initialize,Notice,validateWorkspace,resolveMode,readJailedFile,writeJailedFile,editJailedFile,listDirSafe,searchFilesSafeAsync,runShellTurbo,gitVerifySummary,isSensitivePath,isCoreProtectedPath} from './connections.mjs'
 import {deepSeek} from './deepseek.mjs'
 import {pathToFileURL} from 'node:url'
 import fs from 'node:fs'
@@ -786,16 +786,17 @@ if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href){
   const maxTimer=setTimeout(stop,1800000)
   maxTimer.unref?.()
   try{
-    process.stdin.setEncoding('utf8')
-    let message=''
-    for await (const part of process.stdin){message+=part;check(message.length<=1500000,'任务太长。')}
+    const request=await readRequest(controller.signal,1500000)
     const started=Date.now()
-    const result=await run(JSON.parse(message),emit,connect,controller.signal,false,null,resetIdle)
+    const result=await run(request,emit,connect,controller.signal,false,null,resetIdle)
     if(result.text)result.elapsedMs=Date.now()-started
     if(!controller.signal.aborted)emit({done:true,...result})
   }catch(error){
-    emit({error:error instanceof Notice?error.message:'连接未完成，请检查本机程序和登录状态。'})
-    process.exitCode=1
+    if(controller.signal.aborted)process.exitCode=130
+    else{
+      emit({error:error instanceof Notice?error.message:'连接未完成，请检查本机程序和登录状态。'})
+      process.exitCode=1
+    }
   }finally{
     if(idleTimer)clearTimeout(idleTimer)
     clearTimeout(maxTimer)
