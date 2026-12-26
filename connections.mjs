@@ -587,9 +587,9 @@ export function spawnManaged(executable,args,options){
   if(!proc.pid)return proc
   const script=`
     if IFS= read -r done && [ "$done" = closed ]; then exit 0; fi
-    kill -TERM -- "-$1" 2>/dev/null || exit 0
+    kill -TERM "-$1" 2>/dev/null || exit 0
     /bin/sleep 0.8
-    kill -KILL -- "-$1" 2>/dev/null || :
+    kill -KILL "-$1" 2>/dev/null || :
   `
   const monitor=spawn('/bin/sh',['-c',script,'nixia-watch',String(proc.pid)],{
     detached:true,stdio:['pipe','ignore','ignore'],env:{PATH:'/usr/bin:/bin'},cwd:'/'

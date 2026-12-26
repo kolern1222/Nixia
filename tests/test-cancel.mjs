@@ -59,3 +59,5 @@ await cancelHandshake('agent-host.mjs','codex')
 await cancelHandshake('bridge.mjs','acp')
 
 await cancelHandshake('agent-host.mjs','acp',true)
+await cancelHandshake('agent-host.mjs','codex',true)
+await cancelHandshake('bridge.mjs','acp',true)

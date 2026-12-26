@@ -1,0 +1,3 @@
+
+## 01 · 跨平台清理强退后的进程组
+基线 02aca9a3f010e045073a7a0d029cffa74f9c8907。用 git clone -b fixes <bundle> 恢复，baseline-0499 为原稿。全程 Linux Node 24.24.0，未验证 macOS SwiftUI、签名、真实 CLI 或付费服务。报告 2.6 在原版 tests/test-cancel.mjs 复现 SIGKILL 后两个睡眠进程仍在。移除 /bin/sh kill 在显式信号后多余的 --，保留轻量 EOF 监视和 TERM/KILL 间隔。扩测 agent-host ACP、Codex 和 bridge ACP 两种信号，六条路径通过。全部 mjs 语法与八组 mock 通过，见附件日志。macOS /bin/sh 仍需复测。

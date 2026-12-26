@@ -1,0 +1,50 @@
+tests/test-brain.mjs
+Brain criteria, review, packet isolation, refusal, invalid result, budget and cancellation OK
+Pinned routes and no fallback on failure OK
+Brain v42 structured stages, live streaming, step-gate resume, and Stage 4 Turbo execution OK
+4.3.1 shared memory reaches all four stages with no extra requests
+v460 brain.mjs per-provider usage conservation, pause & fallback retention OK
+v462 brain.mjs Flash readonly review tools & Stage 4 astra effort OK
+v464 brain.mjs lane accounting & Stage 4 v4.3.1 isolation OK
+v470 relaxed caps, hold revision loop & Stage 5 independent verification OK
+v471 tolerant JSON, maxTokens, anti-false-pass guard & full revision OK
+v480 Stage 4 leadEffort propagation & fallback OK
+v481 Stage 4 actual delivery model backfill OK
+tests/test-bridge.mjs
+Read-only native bridge OK
+AGY pagination, cursor cycles and ambiguous anchor handling OK
+tests/test-cancel.mjs
+agent-host.mjs acp SIGTERM handshake cancellation and group cleanup OK
+agent-host.mjs codex SIGTERM handshake cancellation and group cleanup OK
+bridge.mjs acp SIGTERM handshake cancellation and group cleanup OK
+agent-host.mjs acp SIGKILL handshake cancellation and group cleanup OK
+agent-host.mjs codex SIGKILL handshake cancellation and group cleanup OK
+bridge.mjs acp SIGKILL handshake cancellation and group cleanup OK
+tests/test-deepseek.mjs
+DeepSeek mocked requests, SSE streaming, tool loop, permissions, errors, stdin, cancellation and v495 hysteresis OK
+tests/test-dsh.mjs
+DSH launcher, stdin, redaction, cancellation, Turbo workspace and usage isolation OK
+tests/test-host.mjs
+Agent host protocol tests OK
+Full AGY-only transport sequence OK
+Cross-model context projection and payload preview OK
+Workspace jail, Turbo sandbox mode, safe search skip, read dedup, no-mkdir escape, edit $ literal & permission denied propagation OK
+Native session IDs, stale history, cached token counts, scope mismatch, no implicit fallback OK
+v458 toolEvent / toolTraces & multimodal image forwarding OK
+v459 extended Codex usage & title/compact validation OK
+v461 dangling symlink, readonly cmd filter, sensitive paths & 10k input OK
+v463 bypassQuota override (Codex 85%/100% & Brain Stage 4) OK
+v464 quote-aware readonly filter, shell abort/timeout/jail/truncate & async search OK
+v480 read metadata, edit ambiguity/replaceAll, shell onOutput & Codex fullNative OK
+v481 sensitivePath, >256KB paging, >64KB search, shell head+tail+liveTail, untracked verify & JSON-safe tool truncation OK
+v482 escaped JSON tool cap, undefined safety, 300KB edit & .env.example search OK
+v490 pruneOldToolMessages, vmRelaxed 2MB/.env & tasks.sqlite protection OK
+v491 validateWorkspace ~, recency compose, batch line math, KV-safe prune, vmRelaxed search/verify & AbortError OK
+v495 slice(-0), past-EOF range & single-line truncation nextLine OK
+Missing workspace stops before transport, one-time ACP options preferred OK
+v496 split active/archived session listing OK
+v497 ACP quota failure with end_turn OK
+tests/test-quota.mjs
+Quota normalization, ownership, expiry, errors, balance, daily counters, v456 guards and v491 ds hydrate OK
+tests/test-search.mjs
+v497 sync and async search truncation OK
