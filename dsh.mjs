@@ -110,14 +110,14 @@ export async function runDSH(text,emit,signal,bin=executable,model='',effort='',
           if(signal?.aborted){const err=new Error('DSH 已中断，请核对后再试。');err.name='AbortError';return reject(err)}
           return reject(new Notice('DSH 已中断或超时，请核对后再试。'))
         }
-        if(code!==0 || !body.trim()){
+        if(!body.trim()){
           let reason='DSH 未返回正文，请检查账户登录、模型权限和推理档位。'
           if(/auth|401|sign.in|login|api.?key|credential/i.test(detail))reason='请检查 DSH 的登录和模型配置。'
           else if(/402|insufficient balance/i.test(detail))reason='DSH 账户余额不足。'
           else if(/permission|approval|sandbox/i.test(detail))reason='任务需要额外权限，请在 DSH 桌面处理。'
           return reject(new Notice(reason))
         }
-        resolve(body.trim()+(truncated?'\n（长回复已截断）':''))
+        resolve(body.trim()+(truncated?'\n（长回复已截断）':'')+(code!==0?'\n（DSH 异常中断，仅保留已收到的内容，请核对执行结果。）':''))
       })
       const phaseLabel=isTurbo?(workspaceReal?'DSH 正在处理 · 工程 Turbo 模式':'DSH 正在处理 · 整机 Turbo 模式'):workspaceReal?'DSH 正在处理 · 工程只读模式':isMachineRead?'DSH 正在处理 · 整机只读模式':'DSH 正在处理 · 本机只读会话'
       emit?.({phase:phaseLabel,model})
