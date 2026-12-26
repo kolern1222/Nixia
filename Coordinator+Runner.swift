@@ -66,20 +66,9 @@ extension Coordinator {
         DispatchQueue.global(qos:.userInitiated).async{
             do{let payload=try JSONEncoder().encode(request);try input.fileHandleForWriting.write(contentsOf:payload)}catch{}
             try? input.fileHandleForWriting.close()
-            var buffer=Data()
             let file=out.fileHandleForReading
-            while true {
-                let chunk=file.availableData
-                if chunk.isEmpty {break}
-                buffer.append(chunk)
-                while let index=buffer.firstIndex(of:10){
-                    let json=buffer.prefix(upTo:index)
-                    if let event=try? JSONDecoder().decode(HostEvent.self,from:json){
-                        DispatchQueue.main.async{if self.scanTicket==id && !self.stoppingScan {self.receiveScan(event)}}
-                    }
-                    buffer.removeSubrange(...index)
-                }
-                if buffer.count>1500000{p.terminate();break}
+            HostEventReader.read(file,process:p,limit:1500000){ event in
+                DispatchQueue.main.async{if self.scanTicket==id && !self.stoppingScan {self.receiveScan(event)}}
             }
             p.waitUntilExit()
             DispatchQueue.main.async{
@@ -242,7 +231,6 @@ extension Coordinator {
         DispatchQueue.global(qos:.userInitiated).async{
             do{let payload=try JSONEncoder().encode(request);try input.fileHandleForWriting.write(contentsOf:payload)}catch{}
             try? input.fileHandleForWriting.close()
-            var buffer=Data()
             let file=out.fileHandleForReading
             var batch=StreamBatch()
             let scheduleFlush:(StreamBatch)->Void={ scheduled in
@@ -251,36 +239,26 @@ extension Coordinator {
                     if let snap=scheduled.drain() {self.receiveStepBatch(stepId,snap)}
                 }
             }
-            while true {
-                let chunk=file.availableData
-                if chunk.isEmpty {break}
-                buffer.append(chunk)
-                while let index=buffer.firstIndex(of:10){
-                    let json=buffer.prefix(upTo:index)
-                    if let event=try? JSONDecoder().decode(HostEvent.self,from:json){
-                        let isStreamOnly = event.usage==nil && event.error==nil && event.done != true && event.stage==nil && event.payloadPreview==nil && event.inputChars==nil && event.model==nil
-                        if isStreamOnly {
-                            let needTimer=batch.append(
-                                phase:event.phase,
-                                textDelta:event.stageId==nil ? event.delta:nil,
-                                stageId:event.stageId,
-                                stageDelta:event.stageId != nil ? event.delta:nil,
-                                fileRead:event.fileRead?.path,
-                                toolEvent:event.toolEvent
-                            )
-                            if needTimer {scheduleFlush(batch)}
-                        } else {
-                            let previous=StreamBatch.rotate(&batch)
-                            DispatchQueue.main.async{
-                                guard self.runningTickets[stepId]==id else{return}
-                                if let pending=previous.drain() {self.receiveStepBatch(stepId,pending)}
-                                if !self.stoppingSteps.contains(stepId) {self.receiveStep(stepId,event)}
-                            }
-                        }
+            HostEventReader.read(file,process:p,limit:2500000){ event in
+                let isStreamOnly = event.usage==nil && event.error==nil && event.done != true && event.stage==nil && event.payloadPreview==nil && event.inputChars==nil && event.model==nil
+                if isStreamOnly {
+                    let needTimer=batch.append(
+                        phase:event.phase,
+                        textDelta:event.stageId==nil ? event.delta:nil,
+                        stageId:event.stageId,
+                        stageDelta:event.stageId != nil ? event.delta:nil,
+                        fileRead:event.fileRead?.path,
+                        toolEvent:event.toolEvent
+                    )
+                    if needTimer {scheduleFlush(batch)}
+                } else {
+                    let previous=StreamBatch.rotate(&batch)
+                    DispatchQueue.main.async{
+                        guard self.runningTickets[stepId]==id else{return}
+                        if let pending=previous.drain() {self.receiveStepBatch(stepId,pending)}
+                        if !self.stoppingSteps.contains(stepId) {self.receiveStep(stepId,event)}
                     }
-                    buffer.removeSubrange(...index)
                 }
-                if buffer.count>2500000{p.terminate();break}
             }
             p.waitUntilExit()
             _ = errGroup.wait(timeout:.now()+0.2)

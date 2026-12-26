@@ -105,3 +105,34 @@ struct HostRequest:Encodable {
     var priorSession:NativeSession?
     var bypassQuota:Bool?=nil
 }
+
+// One instance per host invocation. Only the unfinished record crosses reads.
+enum HostEventReader {
+    static func read(_ file:FileHandle,process:Process,limit:Int,receive:(HostEvent)->Void){
+        let decoder=JSONDecoder()
+        var pending=Data()
+        func deliver(_ line:Data){
+            if !line.isEmpty,let event=try? decoder.decode(HostEvent.self,from:line) {receive(event)}
+        }
+        while true {
+            let chunk=file.availableData
+            if chunk.isEmpty {deliver(pending);return}
+            var start=chunk.startIndex
+            for end in chunk.indices where chunk[end]==10 {
+                if pending.isEmpty {
+                    deliver(chunk[start..<end])
+                } else {
+                    pending.append(chunk[start..<end])
+                    deliver(pending)
+                    pending.removeAll(keepingCapacity:false)
+                }
+                start=chunk.index(after:end)
+            }
+            if start<chunk.endIndex {pending.append(chunk[start...])}
+            if pending.count>limit {
+                if process.isRunning {process.terminate()}
+                return
+            }
+        }
+    }
+}

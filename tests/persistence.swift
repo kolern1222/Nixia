@@ -453,3 +453,17 @@ do {
     let second=current.drain()!
     assert(second.textDelta=="new" && second.stageDeltas.first?.1=="B")
 }
+
+do {
+    let process=Process(),pipe=Pipe()
+    process.executableURL=URL(fileURLWithPath:"/usr/bin/python3")
+    process.arguments=["-c","import os,time\nfor b in '{\"delta\":\"夜🌃\"}\\ninvalid\\n{\"delta\":\"尾\"}'.encode(): os.write(1,bytes([b]));time.sleep(0.001)"]
+    process.standardOutput=pipe
+    try process.run()
+    var events:[String]=[]
+    HostEventReader.read(pipe.fileHandleForReading,process:process,limit:1024){event in
+        if let text=event.delta {events.append(text)}
+    }
+    process.waitUntilExit()
+    assert(events==["夜🌃","尾"])
+}
