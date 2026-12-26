@@ -61,3 +61,22 @@ try{
   assert.equal(snap().history.at(-1),76)
   console.log('Monitor partial JSONL, append, restart and shrink OK')
 }finally{fs.rmSync(home,{recursive:true,force:true})}
+
+{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'nx-fallback-'))
+  try {
+    const dir=path.join(root,'.codex','sessions')
+    fs.mkdirSync(dir,{recursive:true})
+    const now=Date.now()
+    for(const used of [10,40]){
+      const rate_limits={primary:{used_percent:used,window_minutes:300,resets_at:now/1000+600}}
+      const payload={type:'token_count',rate_limits}
+      const timestamp=new Date(now-5000+used*100).toISOString()
+      fs.writeFileSync(path.join(dir,used+'.jsonl'),JSON.stringify({type:'event_msg',payload,timestamp})+'\n')
+    }
+    const once=()=>JSON.parse(execFileSync(process.execPath,['monitor.mjs','--once'],{env:{HOME:root}}))
+    assert.equal(once().left,60)
+    fs.unlinkSync(path.join(dir,'40.jsonl'))
+    assert.equal(once().left,90)
+  } finally {fs.rmSync(root,{recursive:true,force:true})}
+}

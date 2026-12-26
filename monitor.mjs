@@ -58,7 +58,7 @@ function loadScanCache(){
     const parsed=JSON.parse(fs.readFileSync(scanCacheFile,'utf8'))
     if(!parsed || parsed.version!==2 || !parsed.entries || typeof parsed.entries!=='object')return
     for(const [filePath,entry] of Object.entries(parsed.entries)){
-      if(!entry || !Number.isFinite(entry.time) ||
+      if(!entry || !Number.isFinite(entry.time) || (entry.stamp && !entry.quota) ||
          ![entry.size,entry.offset,entry.total,entry.start,entry.delta].every(n=>Number.isSafeInteger(n)&&n>=0) ||
          entry.offset>entry.size || !entry.daily || typeof entry.daily!=='object' || Array.isArray(entry.daily) ||
          !Object.entries(entry.daily).every(([key,n])=>/^\d{4}-\d{2}-\d{2}$/.test(key)&&Number.isSafeInteger(n)&&n>=0))continue
@@ -123,15 +123,14 @@ function saveScanCache(){
       aborted:!!a.aborted,
       begin:a.begin||0,
       stamp:a.stamp||0,
-      ...(k===bestQuotaKey && a.quota?{quota:a.quota}:{}),
+      ...(a.quota?{quota:a.quota}:{}),
       ...(typeof a.hit==='number'?{hit:a.hit}:{}),
       ...(typeof a.ctx==='number'?{ctx:a.ctx}:{})
     }
     const part=JSON.stringify(k)+':'+JSON.stringify(entry)
     const cost=Buffer.byteLength(part)+(parts.length?1:0)
     if(bytes+cost>=480*1024){
-      if(k===bestQuotaKey)continue
-      break
+      continue
     }
     parts.push(part)
     bytes+=cost
