@@ -1,3 +1,4 @@
+import {textPrefix} from './text.mjs'
 import {recordUsage,reserveUsage} from './ds-usage.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -247,16 +248,16 @@ async function singleRound(body,key,wantStream,recommend,lane,options){
       const errors = {401:'密钥无效，请在 Nixia 更新。',402:'API 余额不足。',403:'密钥没有访问权限。',429:'请求过于频繁，请稍后再试。'}
       return {error:'DeepSeek · '+(errors[response.status] ?? '请求失败（HTTP '+response.status+'）。')}
     }
+    const outCap = Number.isSafeInteger(options.maxOutputChars) && options.maxOutputChars > 0 ? options.maxOutputChars : 65000
     const contentType = (response.headers?.get?.('content-type') || '').toLowerCase()
     if (wantStream && contentType.includes('text/event-stream') && response.body) {
       const decoder = new TextDecoder()
       let buf = '', full = '', reasoning = '', cut = false, sawDone = false, finishReason = null, usage = null
       const toolMap = new Map()
-      const outCap = Number.isSafeInteger(options.maxOutputChars) && options.maxOutputChars > 0 ? options.maxOutputChars : 65000
       const emitPart = chunk => {
-        if (typeof chunk !== 'string' || !chunk.length) return
+        if (cut || typeof chunk !== 'string' || !chunk.length) return
         const safe = chunk.replaceAll(key, '[已隐藏]')
-        const part = safe.slice(0, outCap - full.length)
+        const part = textPrefix(safe, outCap - full.length)
         if (part.length < safe.length) cut = true
         if (part) { full += part; options.onDelta(part) }
       }
@@ -272,7 +273,7 @@ async function singleRound(body,key,wantStream,recommend,lane,options){
         const choice = evt.choices?.[0]
         if (choice?.finish_reason) finishReason = choice.finish_reason
         if (typeof choice?.delta?.reasoning_content === 'string' && reasoning.length < 65000) {
-          reasoning += choice.delta.reasoning_content.slice(0, 65000 - reasoning.length)
+          reasoning += textPrefix(choice.delta.reasoning_content, 65000 - reasoning.length)
         }
         if (typeof choice?.delta?.content === 'string') emitPart(choice.delta.content)
         if (Array.isArray(choice?.delta?.tool_calls)) {
@@ -323,9 +324,10 @@ async function singleRound(body,key,wantStream,recommend,lane,options){
     const msg = item?.message || {}
     const toolCalls = Array.isArray(msg.tool_calls) ? msg.tool_calls : []
     const rawText = typeof msg.content === 'string' ? msg.content : ''
-    const clean = rawText.replaceAll(key,'[已隐藏]')
+    const safe = rawText.replaceAll(key,'[已隐藏]')
+    const clean = wantStream ? textPrefix(safe,outCap) : safe
     if (wantStream && clean && !toolCalls.length) options.onDelta(clean)
-    return {full:clean,reasoning:typeof msg.reasoning_content==='string'?msg.reasoning_content.slice(0,65000):'',cut:false,finishReason:item?.finish_reason||null,toolCalls,usage:data.usage||null,streamed:false}
+    return {full:clean,reasoning:typeof msg.reasoning_content==='string'?textPrefix(msg.reasoning_content,65000):'',cut:clean.length<safe.length,finishReason:item?.finish_reason||null,toolCalls,usage:data.usage||null,streamed:false}
   }catch(e){
     if(timedOut)return {error:'DeepSeek 等待超时，未自动重试。'}
     throw e

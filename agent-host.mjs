@@ -1,3 +1,4 @@
+import {textPrefix} from './text.mjs'
 import {plan} from './brain.mjs'
 import {runDSH} from './dsh.mjs'
 import {stopOnParentExit,connect,initialize,Notice,validateWorkspace,resolveMode,readJailedFile,writeJailedFile,editJailedFile,listDirSafe,searchFilesSafeAsync,runShellTurbo,gitVerifySummary,isSensitivePath,isCoreProtectedPath} from './connections.mjs'
@@ -602,8 +603,8 @@ export async function run(input,emit,transport=connect,signal,internal=false,sha
     emit({fileRead:{path:p,bytes:bytes||0}})
   }
   const append=chunk=>{
-    if(typeof chunk!=='string'||!chunk.length)return
-    const part=chunk.slice(0,outputCap-answer.length)
+    if(cut||typeof chunk!=='string'||!chunk.length)return
+    const part=textPrefix(chunk,outputCap-answer.length)
     if(part.length<chunk.length)cut=true
     if(part){answer+=part;emit({delta:part})}
   }
@@ -742,11 +743,11 @@ export async function run(input,emit,transport=connect,signal,internal=false,sha
         completedText=''
         completedCut=false
       }
-      if(!hasFinal || p.item.phase==='final_answer'){
+      if(!completedCut && (!hasFinal || p.item.phase==='final_answer')){
         const separator=completedText?'\n\n':''
         const left=outputCap-completedText.length
         if(separator.length+p.item.text.length>left)completedCut=true
-        completedText+=separator.slice(0,left)+p.item.text.slice(0,Math.max(0,left-separator.length))
+        completedText+=separator.slice(0,left)+textPrefix(p.item.text,left-separator.length)
       }
     }
     if(method==='turn/completed' && (!turnId||turnId===p.turn?.id))settle(p.turn?.status||'failed')

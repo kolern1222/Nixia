@@ -281,6 +281,15 @@ try {
     assert.match(result.error,/提前中断/)
     assert.equal(result.text,undefined)
   }
+  for(const stream of [true,false]){
+    const received=[]
+    global.fetch=async()=>stream
+      ?new Response('data: {"choices":[{"delta":{"content":"ab🌃"}}]}\n\ndata: {"choices":[{"delta":{"content":"x"}}]}\n\ndata: [DONE]\n\n',{headers:{'content-type':'text/event-stream'}})
+      :Response.json({choices:[{finish_reason:'stop',message:{content:'ab🌃x'}}]})
+    const result=await deepSeek('cap','low',[],false,'relay',0,'deepseek-flash',undefined,{maxOutputChars:3,onDelta:c=>received.push(c)})
+    assert.deepEqual(received,['ab'])
+    assert.equal(result.text,'ab\n（长回复已截断）')
+  }
   // v495: premature SSE disconnect with partial tool_calls blocks execution
   {
     let executed=0
