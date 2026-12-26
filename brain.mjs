@@ -1,10 +1,8 @@
+import {codePointCount,pointPrefix,previewText} from './text.mjs'
 import {Notice} from './connections.mjs'
 import {deepSeek} from './deepseek.mjs'
 
-function clip(text, limit = 1600) {
-  if (typeof text !== 'string') return ''
-  return text.length > limit ? text.slice(0, limit) + '\n…（预览已截断）' : text
-}
+const clip=(text,limit=1600)=>previewText(text,limit)
 
 // 容错提取单个顶层 JSON 对象：兼容模型在 JSON 前后附带简短说明或代码围栏，同时拒绝拆分输出的 ready 绕过。
 function extractJSONObject(raw, {allowMultiHoldOnly = false} = {}) {
@@ -197,7 +195,7 @@ export async function plan(input,emit,signal,design,ask=deepSeek,execute=null,co
     const s1Material={需求:effectiveBrief}
     const s1Full=s1Prompt+'\n'+JSON.stringify(s1Material)
     emit({phase:`1 / ${totalStages}   ${who} 独立拟定验收标准`})
-    recordStage({id:'criteria',index:1,total:totalStages,title:'独立拟定验收标准',role:'审阅 · '+who,model:whoModel,effort:whoEffort,status:'running',startedAt:s1Start,inputChars:[...s1Full].length,inputPreview:clip(s1Full),refs:['需求',...extraRefs]})
+    recordStage({id:'criteria',index:1,total:totalStages,title:'独立拟定验收标准',role:'审阅 · '+who,model:whoModel,effort:whoEffort,status:'running',startedAt:s1Start,inputChars:codePointCount(s1Full),inputPreview:clip(s1Full),refs:['需求',...extraRefs]})
     let result
     try{
       result=await consult('criteria',s1Prompt,s1Material,true)
@@ -238,13 +236,13 @@ export async function plan(input,emit,signal,design,ask=deepSeek,execute=null,co
     const instructions=big?'制定具体方案，标注已知约束和假设，给出步骤及验收，精简清晰（建议不超过1500字）。':'直接给出最简可落地的答案，不扩展需求，不添加额外假设，精简清晰（建议不超过400字）。'
     const toolHint=hasWorkspaceRead?'可按需只读查看本机相关目录与源码，不要在此阶段修改文件。':'不要调用工具或声称检索过资料。'
     const rawPrevProp=typeof resume?.proposal==='string'?resume.proposal.trim():''
-    const prevProp=[...rawPrevProp].length>16000?[...rawPrevProp].slice(0,16000).join('')+'\n…（前序方案已截断）':rawPrevProp
+    const prevProp=codePointCount(rawPrevProp)>16000?pointPrefix(rawPrevProp,16000)+'\n…（前序方案已截断）':rawPrevProp
     const revisionBlock=reviseFeedback
       ? (prevProp?`\n\n=== 上一轮未通过审阅的方案 ===\n${prevProp}`:'')+`\n\n=== 独立审阅质询与修订要求（必须逐条回应并修正）===\n${reviseFeedback.slice(0,3000)}`
       : ''
     const s2Prompt=capPrompt(instructions+'严格遵循原始需求的格式限制。'+toolHint+'\n'+effectiveBrief,92000-revisionBlock.length-32)+revisionBlock
     emit({phase:`2 / ${totalStages}   ${name} ${reviseFeedback?'按质询修订方案':'设计方案'}`})
-    recordStage({id:'design',index:2,total:totalStages,title:reviseFeedback?'修订设计方案':'制定设计方案',role:'设计 · '+name,model:designRoute.model,effort:designRoute.effort,status:'running',startedAt:s2Start,inputChars:[...s2Prompt].length,inputPreview:clip(s2Prompt),refs:['需求',...extraRefs,...(reviseFeedback?['审阅质询修订']:[]),...(hasWorkspaceRead?['只读查看本机']:[])]})
+    recordStage({id:'design',index:2,total:totalStages,title:reviseFeedback?'修订设计方案':'制定设计方案',role:'设计 · '+name,model:designRoute.model,effort:designRoute.effort,status:'running',startedAt:s2Start,inputChars:codePointCount(s2Prompt),inputPreview:clip(s2Prompt),refs:['需求',...extraRefs,...(reviseFeedback?['审阅质询修订']:[]),...(hasWorkspaceRead?['只读查看本机']:[])]})
     try{
       const designRes=await design(s2Prompt,{...designRoute,stage:'design'},chunk=>emit({stageId:'design',delta:chunk}))
       if(designRes&&typeof designRes==='object'){
@@ -261,7 +259,7 @@ export async function plan(input,emit,signal,design,ask=deepSeek,execute=null,co
     const s2End=Date.now()
     recordStage({id:'design',status:'done',endedAt:s2End,elapsedMs:s2End-s2Start,output:proposal})
     emit({delta:'设计方案\n'+proposal+'\n\n'})
-    if([...proposal].length>16000)throw new Notice('方案过长，已保留原文，未发送给审阅方。')
+    if(codePointCount(proposal)>16000)throw new Notice('方案过长，已保留原文，未发送给审阅方。')
     if (stopAfter === 2) {
       const tu=finalUsage()
       return {
@@ -291,7 +289,7 @@ export async function plan(input,emit,signal,design,ask=deepSeek,execute=null,co
     const s3Material={需求:effectiveBrief,独立标准:rubric,待核实方案:proposal}
     const s3Full=s3Prompt+'\n'+JSON.stringify(s3Material)
     emit({phase:`3 / ${totalStages}   ${who} 核对、质询并整理工程计划`})
-    recordStage({id:'review',index:3,total:totalStages,title:'独立审阅与工程计划',role:'审阅 · '+who,model:whoModel,effort:whoEffort,status:'running',startedAt:s3Start,inputChars:[...s3Full].length,inputPreview:clip(s3Full),refs:['需求','第 1 步标准','第 2 步方案',...(hasWorkspaceRead?['只读核验源码']:[])]})
+    recordStage({id:'review',index:3,total:totalStages,title:'独立审阅与工程计划',role:'审阅 · '+who,model:whoModel,effort:whoEffort,status:'running',startedAt:s3Start,inputChars:codePointCount(s3Full),inputPreview:clip(s3Full),refs:['需求','第 1 步标准','第 2 步方案',...(hasWorkspaceRead?['只读核验源码']:[])]})
     let raw
     try{
       raw=await consult('review',s3Prompt,s3Material,true,hasWorkspaceRead)
@@ -301,7 +299,7 @@ export async function plan(input,emit,signal,design,ask=deepSeek,execute=null,co
     }
     const report=extractJSONObject(raw,{allowMultiHoldOnly:true})
     if(!['ready','hold'].includes(report?.verdict)||typeof report.review!=='string'||!report.review.trim()||
-      (report.verdict==='ready'&&(typeof report.plan!=='string'||!report.plan.trim()||[...report.plan].length>8000))){
+      (report.verdict==='ready'&&(typeof report.plan!=='string'||!report.plan.trim()||codePointCount(report.plan)>8000))){
       recordStage({id:'review',status:'failed',endedAt:Date.now(),elapsedMs:Date.now()-s3Start,output:raw,error:'审阅格式不完整'})
       emit({delta:who+' 原始审阅\n'+raw})
       throw new Notice('审阅格式不完整，请人工核对。未生成可交接的计划。')
@@ -354,7 +352,7 @@ export async function plan(input,emit,signal,design,ask=deepSeek,execute=null,co
     const rawLeadEffort=typeof input.leadEffort==='string'?input.leadEffort.trim().toLowerCase():''
     const execEffort=allowedLeadEfforts.includes(rawLeadEffort)?rawLeadEffort:(leadKey==='neon'?'high':'medium')
     emit({phase:`4 / ${totalStages}   ${leadName} 直接落地执行（Turbo）`})
-    recordStage({id:'execute',index:4,total:totalStages,title:'主控落地执行与交付',role:'执行 · '+leadName,model:execModelId,effort:execEffort,status:'running',startedAt:s4Start,inputChars:[...execPrompt].length,inputPreview:clip(execPrompt),refs:['原始需求',...(extraFiles?['附带文件']:[]),...(memory?['工程记忆']:[]),'第 1 步标准','第 3 步工程计划']})
+    recordStage({id:'execute',index:4,total:totalStages,title:'主控落地执行与交付',role:'执行 · '+leadName,model:execModelId,effort:execEffort,status:'running',startedAt:s4Start,inputChars:codePointCount(execPrompt),inputPreview:clip(execPrompt),refs:['原始需求',...(extraFiles?['附带文件']:[]),...(memory?['工程记忆']:[]),'第 1 步标准','第 3 步工程计划']})
     try{
       const delivery=await execute(execPrompt,{lead:leadKey,effort:execEffort},chunk=>emit({stageId:'execute',delta:chunk}))
       checkpoint()
@@ -380,7 +378,7 @@ export async function plan(input,emit,signal,design,ask=deepSeek,execute=null,co
         }
         const s5Full=s5Prompt+'\n'+JSON.stringify(s5Material)
         emit({phase:`5 / 5   ${who} 独立验收实际交付`})
-        recordStage({id:'verify',index:5,total:5,title:'独立验收实际交付',role:'验收 · '+who,model:whoModel,effort:whoEffort,status:'running',startedAt:s5Start,inputChars:[...s5Full].length,inputPreview:clip(s5Full),refs:['第 1 步标准','第 4 步交付',...(gitSnapshot?['工作区变更摘要']:[]),...(hasWorkspaceRead?['只读核验源码']:[])]})
+        recordStage({id:'verify',index:5,total:5,title:'独立验收实际交付',role:'验收 · '+who,model:whoModel,effort:whoEffort,status:'running',startedAt:s5Start,inputChars:codePointCount(s5Full),inputPreview:clip(s5Full),refs:['第 1 步标准','第 4 步交付',...(gitSnapshot?['工作区变更摘要']:[]),...(hasWorkspaceRead?['只读核验源码']:[])]})
         try{
           const vRaw=await consult('verify',s5Prompt,s5Material,true,hasWorkspaceRead)
           const vReport=extractJSONObject(vRaw)

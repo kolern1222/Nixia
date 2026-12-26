@@ -1,3 +1,4 @@
+import {codePointCount} from './text.mjs'
 import os from 'node:os'
 import path from 'node:path'
 import fs from 'node:fs'
@@ -17,7 +18,7 @@ if(process.argv[2]==='deepseek' && process.argv[4]==='chat'){
     typeof turn?.question!=='string' || typeof turn?.answer!=='string'
   ))process.exit(2)
 }
-if(!q.trim()||[...q].length>3000)process.exit(2)
+if(!q.trim()||codePointCount(q)>3000)process.exit(2)
 const [, , provider, effort] = process.argv
 if (provider === 'deepseek') {
   const {deepSeek} = await import('./deepseek.mjs')

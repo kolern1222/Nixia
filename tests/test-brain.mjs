@@ -313,3 +313,13 @@ console.log('Pinned routes and no fallback on failure OK')
   assert.equal(res.stages.find(s=>s.id==='execute')?.model,'gpt-6.3-astra')
   console.log('v481 Stage 4 actual delivery model backfill OK')
 }
+
+{
+  const {codePointCount,pointPrefix,previewText}=await import('../text.mjs')
+  for(const str of ['','a','中文','a🌃b','e\u0301','\ud800?','🌃夜'.repeat(20000)]){
+    const points=[...str]
+    assert.equal(codePointCount(str),points.length)
+    for(const n of [0,1,2,100,16000])assert.equal(pointPrefix(str,n),points.slice(0,n).join(''))
+  }
+  assert.equal(previewText('a🌃b',2),'a\n…（预览已截断）')
+}

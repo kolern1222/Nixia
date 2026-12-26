@@ -12,6 +12,7 @@ for(const signal of ['SIGTERM','SIGKILL',null]){
   const pidFile=path.join(home,'pid')
   let proc,worker
   try{
+    fs.copyFileSync('text.mjs',path.join(home,'text.mjs'))
     fs.copyFileSync('connections.mjs',path.join(home,'connections.mjs'))
     fs.writeFileSync(script,fs.readFileSync('ask.mjs','utf8').replace(/^const exe=.*$/m,'const exe='+JSON.stringify(agent)))
     fs.writeFileSync(agent,'#!'+process.execPath+'\n'+(signal?`

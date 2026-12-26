@@ -1,7 +1,7 @@
 import {toolStatus,mapToolKind,extractAcpText,summarizeRawInput,createToolTracker} from './tool-traces.mjs'
 import {runBatchReadFiles,buildDeepSeekTools} from './host-tools.mjs'
 export {createToolTracker,runBatchReadFiles}
-import {textPrefix} from './text.mjs'
+import {textPrefix,codePointCount,previewText} from './text.mjs'
 import {plan} from './brain.mjs'
 import {runDSH} from './dsh.mjs'
 import {readRequest,stopOnParentExit,connect,initialize,Notice,validateWorkspace,resolveMode,readJailedFile,writeJailedFile,editJailedFile,listDirSafe,searchFilesSafeAsync,runShellTurbo,gitVerifySummary,isSensitivePath,isCoreProtectedPath} from './connections.mjs'
@@ -120,10 +120,6 @@ export function composeWithContext(text, context, files) {
   return sections.join('\n\n====================\n\n') + '\n\n=== 本轮任务 ===\n' + text
 }
 
-function previewText(text, limit = 2400) {
-  return text.length > limit ? text.slice(0, limit) + '\n…（预览已截断）' : text
-}
-
 function validateImages(rawImages,vmRelaxed=false){
   if(!Array.isArray(rawImages)||!rawImages.length)return []
   const isBlocked=vmRelaxed?isCoreProtectedPath:isSensitivePath
@@ -155,7 +151,7 @@ export async function run(input,emit,transport=connect,signal,internal=false,sha
   const effectiveDsTokens = bypassQuota ? '0' : input.dsTokens
   const effectiveCodexFloor = bypassQuota ? '0' : input.codexFloor
   if(action==='title'){
-    check(typeof text==='string'&&text.trim()&&[...text].length<=4000,'标题材料长度无效。')
+    check(typeof text==='string'&&text.trim()&&codePointCount(text)<=4000,'标题材料长度无效。')
     const r=await deepSeek(text.trim(),'off',[],false,'recommend',effectiveDsTokens,'deepseek-flash',undefined,{
       signal,
       maxTokens:48,
@@ -167,7 +163,7 @@ export async function run(input,emit,transport=connect,signal,internal=false,sha
     return {text:cleaned,...(r.usage?{usage:r.usage}:{})}
   }
   if(action==='compact'){
-    check(typeof text==='string'&&text.trim()&&[...text].length<=36000,'压缩材料长度无效。')
+    check(typeof text==='string'&&text.trim()&&codePointCount(text)<=36000,'压缩材料长度无效。')
     const r=await deepSeek(text.trim(),'off',[],false,'relay',effectiveDsTokens,'deepseek-flash',undefined,{
       signal,
       maxTokens:1400,
@@ -179,7 +175,7 @@ export async function run(input,emit,transport=connect,signal,internal=false,sha
   }
   const catalog=action==='catalog'
   check(catalog||action==='run','未知操作。')
-  check(catalog||(typeof text==='string'&&text.trim()&&[...text].length<=(internal?96000:16000)),internal?'内部协作提示超过 96000 字上限。':'请提供 1 至 16000 字的任务。')
+  check(catalog||(typeof text==='string'&&text.trim()&&codePointCount(text)<=(internal?96000:16000)),internal?'内部协作提示超过 96000 字上限。':'请提供 1 至 16000 字的任务。')
   signal?.throwIfAborted()
   const validImages=catalog?[]:validateImages(input.images,vmRelaxed)
   const reqMode=resolveMode({workspaceMode,allowWorkspaceRead})
@@ -198,7 +194,7 @@ export async function run(input,emit,transport=connect,signal,internal=false,sha
         : textOnlySystem
 
   if(kind==='brain'){
-    check(!catalog && [...text].length<=12000,'协作需求请控制在 12000 字内。')
+    check(!catalog && codePointCount(text)<=12000,'协作需求请控制在 12000 字内。')
     const planWsMode=authorizedDir?'readonly':(canRead?'machine-readonly':'off')
     const shouldExecute=isTurbo && input.autoExecute !== false
     // 单轮协作内临时复用只读 AGY 进程（每阶段仍独立 session/new，进入阶段 4 或本轮结束时立即关闭，零后台常驻）。
@@ -309,7 +305,7 @@ export async function run(input,emit,transport=connect,signal,internal=false,sha
     : ''
   const composed = baseComposed + imageFallbackNote
   if (!catalog && !internal) {
-    emit({payloadPreview: previewText(composed), inputChars: [...composed].length})
+    emit({payloadPreview: previewText(composed), inputChars: codePointCount(composed)})
   }
   if(kind==='dsh'){
     check(!catalog,'DSH 沿用本机默认模型。')
