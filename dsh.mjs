@@ -69,7 +69,7 @@ export async function runDSH(text,emit,signal,bin=executable,model='',effort='',
       function cancel(){
         if(stopped || settled)return
         stopped=true
-        killer=terminateGroup(proc)
+        killer??=terminateGroup(proc)
       }
       const resetIdle=()=>{
         options?.onActivity?.()
@@ -108,6 +108,8 @@ export async function runDSH(text,emit,signal,bin=executable,model='',effort='',
         signal?.removeEventListener('abort',cancel)
         reject(new Notice('无法启动 DSH 程序，请检查安装。'))
       })
+      // A helper can inherit stdout and delay close after the headless CLI exits.
+      proc.once('exit',()=>{killer??=terminateGroup(proc)})
       proc.once('close',async code=>{
         if(settled)return
         settled=true
