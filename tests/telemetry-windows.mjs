@@ -71,3 +71,21 @@ try {
     fs.rmSync(dir,{recursive:true,force:true})
   }
 }
+
+{
+  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'nx-replay-'))
+  try {
+    const sessions=path.join(tmp,'sessions')
+    fs.mkdirSync(sessions)
+    const rows=[{input_tokens:10,total_tokens:10},{input_tokens:12},
+      {input_tokens:14,total_tokens:14},{total_tokens:14},
+      {input_tokens:14,total_tokens:14},{input_tokens:-1,total_tokens:-1}]
+    fs.writeFileSync(path.join(sessions,'log.jsonl'),rows.map(total_token_usage=>
+      JSON.stringify({type:'event_msg',payload:{type:'token_count',info:{total_token_usage}}})).join('\n'))
+    const report=cmd=>JSON.parse(execFileSync(process.execPath,['scripts/telemetry.mjs',cmd,'--codex-home',tmp]))
+    const day=report('daily').today
+    assert.equal(day.total,14)
+    assert.equal(day.input,14)
+    assert.equal(report('snapshot').session.totalTokens,14)
+  } finally {fs.rmSync(tmp,{recursive:true,force:true})}
+}

@@ -215,6 +215,11 @@ function normalizeRateLimits(raw, fetchedAtMs, nowMs) {
   };
 }
 
+function cumulative(value, previous) {
+  const count = typeof value === 'string' && value.trim() ? Number(value) : value;
+  return Number.isSafeInteger(count) && count >= previous ? count : previous;
+}
+
 export function parseRolloutFile(fileInfo, nowMs = Date.now()) {
   const res = {
     path: fileInfo.path,
@@ -315,21 +320,24 @@ export function parseRolloutFile(fileInfo, nowMs = Date.now()) {
           }
           if (tot && typeof tot === 'object') {
             const cur = {
-              input: Number(tot.input_tokens) || 0,
-              cached: Number(tot.cached_input_tokens) || 0,
-              cacheWrite: Number(tot.cache_write_input_tokens) || 0,
-              output: Number(tot.output_tokens) || 0,
-              reasoning: Number(tot.reasoning_output_tokens) || 0,
-              total: Number(tot.total_tokens) || 0
+              input: cumulative(tot.input_tokens, prevTotals.input),
+              cached: cumulative(tot.cached_input_tokens, prevTotals.cached),
+              cacheWrite: cumulative(tot.cache_write_input_tokens, prevTotals.cacheWrite),
+              output: cumulative(tot.output_tokens, prevTotals.output),
+              reasoning: cumulative(tot.reasoning_output_tokens, prevTotals.reasoning),
+              total: cumulative(tot.total_tokens, prevTotals.total)
             };
 
+            if (tot.total_tokens == null) {
+              cur.total = cumulative(cur.input + cur.output, prevTotals.total);
+            }
             const dInput = Math.max(0, cur.input - prevTotals.input);
             const dCached = Math.max(0, cur.cached - prevTotals.cached);
             const dOutput = Math.max(0, cur.output - prevTotals.output);
             const dReasoning = Math.max(0, cur.reasoning - prevTotals.reasoning);
             const dTotal = Math.max(0, cur.total - prevTotals.total);
 
-            if (dTotal > 0 || dInput > 0 || dOutput > 0) {
+            if (dTotal > 0 || dInput > 0 || dOutput > 0 || dCached > 0 || dReasoning > 0) {
               const dayKey = toLocalDateKey(validTsMs);
               const bucket = res.daily[dayKey] || {
                 total: 0,
@@ -338,7 +346,7 @@ export function parseRolloutFile(fileInfo, nowMs = Date.now()) {
                 output: 0,
                 reasoning: 0
               };
-              bucket.total += dTotal || (dInput + dOutput);
+              bucket.total += dTotal;
               bucket.input += dInput;
               bucket.cached += dCached;
               bucket.output += dOutput;
@@ -346,9 +354,7 @@ export function parseRolloutFile(fileInfo, nowMs = Date.now()) {
               res.daily[dayKey] = bucket;
             }
 
-            if (cur.total >= prevTotals.total) {
-              prevTotals = cur;
-            }
+            prevTotals = cur;
 
             res.inputTokens = cur.input;
             res.cachedInputTokens = cur.cached;
@@ -403,9 +409,9 @@ function aggregateDays(options, codexHome, files, recent) {
   const tzOffsetMin = new Date(nowMs).getTimezoneOffset();
   const cachePath = path.join(resolveDataDir(codexHome), 'daily_cache.json');
 
-  const cache = readJsonSafe(cachePath, { version: 1, tzOffsetMin, entries: {} });
+  const cache = readJsonSafe(cachePath, { version: 2, tzOffsetMin, entries: {} });
   const validCache =
-    cache && cache.version === 1 && cache.tzOffsetMin === tzOffsetMin && cache.entries && typeof cache.entries === 'object'
+    cache && cache.version === 2 && cache.tzOffsetMin === tzOffsetMin && cache.entries && typeof cache.entries === 'object'
       ? cache.entries
       : {};
 
@@ -451,7 +457,7 @@ function aggregateDays(options, codexHome, files, recent) {
     cacheDirty = true;
   }
   if (cacheDirty && options.persistCache !== false) {
-    writeJsonAtomic(cachePath, { version: 1, tzOffsetMin, savedAtMs: nowMs, entries: nextEntries });
+    writeJsonAtomic(cachePath, { version: 2, tzOffsetMin, savedAtMs: nowMs, entries: nextEntries });
   }
 
   const series = [];
