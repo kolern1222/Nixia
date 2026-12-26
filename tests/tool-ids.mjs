@@ -42,3 +42,25 @@ try {
   assert.equal(executed,0)
   assert.match(result.error,/工具调用信息不完整/)
 } finally {global.fetch=original}
+
+for(const stream of [true,false])for(const reason of ['length','tool_calls']){
+  try{
+    let executed=0,requests=0,usage
+    const calls=[{index:0,id:'start',function:{name:'read_file',arguments:'{}'}}]
+    if(reason==='tool_calls')calls.push({index:1,id:'broken',function:{arguments:'{}'}})
+    global.fetch=async()=>{
+      requests++
+      const choice={finish_reason:reason,[stream?'delta':'message']:{tool_calls:calls}}
+      const event={choices:[choice],usage:{prompt_tokens:7,completion_tokens:2}}
+      return stream?new Response('data: '+JSON.stringify(event)+'\n\ndata: [DONE]\n\n',{headers:{'content-type':'text/event-stream'}}):Response.json(event)
+    }
+    const result=await deepSeek('interrupted','off',[],false,'relay',0,undefined,undefined,{
+      tools:[{type:'function',function:{name:'read_file'}}],
+      onDelta(){},onUsage:u=>{usage=u},onToolCall:async()=>{executed++;return {}}
+    })
+    assert.equal(executed,0)
+    assert.equal(requests,1)
+    assert.match(result.error,/工具调用信息不完整/)
+    assert.equal(usage.input,7)
+  }finally{global.fetch=original}
+}

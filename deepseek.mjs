@@ -353,7 +353,7 @@ async function singleRound(body,key,wantStream,recommend,lane,options,saveUsage)
         }
         throw error
       }finally{saveUsage(usage,lane)}
-      const toolCalls = [...toolMap.entries()].sort((a,b)=>a[0]-b[0]).map(([,v])=>v).filter(v=>v.function.name)
+      const toolCalls = [...toolMap.entries()].sort((a,b)=>a[0]-b[0]).map(([,v])=>v)
       if (!sawDone && !finishReason) {
         if (toolCalls.length > 0) {
           return {error:'DeepSeek 流式连接提前中断（工具调用不完整），未执行残缺工具，请重试。',usage}
@@ -473,7 +473,7 @@ export async function deepSeek(question, effort, history=[], recommend=false, la
       }
       if (hasTools && !forceFinal && r.toolCalls.length > 0 && round < maxRounds - 1) {
         const batch = matchToolCalls(r.toolCalls.slice(0,8),round)
-        if(batch.some(tc=>typeof tc.function?.name!=='string'||!tc.function.name.trim())){
+        if(r.finishReason==='length'||batch.some(tc=>typeof tc.function?.name!=='string'||!tc.function.name.trim())){
           return {error:'工具调用信息不完整，未执行本批工具。'}
         }
         const assistantMsg = {role:'assistant',content:r.full||'',tool_calls:batch}
