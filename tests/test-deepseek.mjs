@@ -59,6 +59,15 @@ try {
   const fixture=tmp+'/stub.mjs'
   fs.writeFileSync(fixture,"global.fetch=async()=>Response.json({choices:[{message:{content:'ok'}}]})")
   const run=(...args)=>spawn(process.execPath,['--import',fixture,'ask.mjs','deepseek','off',...args],{env:{HOME:tmp}})
+  for(const bad of ['{','null','{"text":2}','{"text":"hello","history":[null]}']){
+    const child=run('chat')
+    let output=''
+    child.stdout.on('data',b=>output+=b)
+    child.stderr.on('data',b=>output+=b)
+    child.stdin.end(bad)
+    assert.equal((await once(child,'close'))[0],2)
+    assert.equal(output,'')
+  }
   let p=run(),result=''
   p.stdout.on('data',b=>result+=b)
   p.stdin.end(question)

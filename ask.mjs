@@ -8,9 +8,14 @@ for await (const c of process.stdin){
   if(q.length>500000) process.exit(2)
 }
 if(process.argv[2]==='deepseek' && process.argv[4]==='chat'){
-  const data=JSON.parse(q)
+  let data
+  try{data=JSON.parse(q)}catch{process.exit(2)}
+  if(typeof data?.text!=='string')process.exit(2)
   q=data.text
-  history=data.history
+  history=data.history ?? []
+  if(!Array.isArray(history) || history.slice(-3).some(turn=>
+    typeof turn?.question!=='string' || typeof turn?.answer!=='string'
+  ))process.exit(2)
 }
 if(!q.trim()||[...q].length>3000)process.exit(2)
 const [, , provider, effort] = process.argv
