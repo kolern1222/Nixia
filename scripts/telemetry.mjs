@@ -406,12 +406,13 @@ function validDailyMap(map) {
 function aggregateDays(options, codexHome, files, recent) {
   const days = Math.max(7, Math.min(365, Number(options.days) || 126));
   const nowMs = Number(options.nowMs) || Date.now();
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const tzOffsetMin = new Date(nowMs).getTimezoneOffset();
   const cachePath = path.join(resolveDataDir(codexHome), 'daily_cache.json');
 
   const cache = readJsonSafe(cachePath, { version: 2, tzOffsetMin, entries: {} });
   const validCache =
-    cache && cache.version === 2 && cache.tzOffsetMin === tzOffsetMin && cache.entries && typeof cache.entries === 'object'
+    cache && cache.version === 2 && cache.zone === zone && cache.tzOffsetMin === tzOffsetMin && cache.entries && typeof cache.entries === 'object'
       ? cache.entries
       : {};
 
@@ -457,7 +458,7 @@ function aggregateDays(options, codexHome, files, recent) {
     cacheDirty = true;
   }
   if (cacheDirty && options.persistCache !== false) {
-    writeJsonAtomic(cachePath, { version: 2, tzOffsetMin, savedAtMs: nowMs, entries: nextEntries });
+    writeJsonAtomic(cachePath, { version: 2, zone, tzOffsetMin, savedAtMs: nowMs, entries: nextEntries });
   }
 
   const series = [];

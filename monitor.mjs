@@ -42,6 +42,8 @@ const BOOT_GRACE_MS=12000
 let deferredAutoTimer=null
 let localQuota={}
 let cacheDirty=false
+const localZone=()=>Intl.DateTimeFormat().resolvedOptions().timeZone
+let scanZone=localZone()
 
 function statSig(file){
   try{
@@ -57,7 +59,7 @@ function loadScanCache(){
     const st=fs.lstatSync(scanCacheFile)
     if(!st.isFile() || st.uid!==process.getuid() || (st.mode&0o022) || st.size>=512*1024)return
     const parsed=JSON.parse(fs.readFileSync(scanCacheFile,'utf8'))
-    if(!parsed || parsed.version!==2 || !parsed.entries || typeof parsed.entries!=='object')return
+    if(!parsed || parsed.version!==2 || parsed.zone!==scanZone || !parsed.entries || typeof parsed.entries!=='object')return
     for(const [filePath,entry] of Object.entries(parsed.entries)){
       if(!entry || !Number.isFinite(entry.time) || (entry.stamp && !entry.quota) ||
          ![entry.size,entry.offset,entry.total,entry.start,entry.delta].every(n=>Number.isSafeInteger(n)&&n>=0) ||
@@ -93,7 +95,7 @@ function saveScanCache(){
   for(const [k,a] of states.entries()){
     if(a.quota && (a.stamp||0)>bestQuotaStamp){bestQuotaStamp=a.stamp||0;bestQuotaKey=k}
   }
-  const prefix='{"version":2,"entries":{',suffix='}}'
+  const prefix='{"version":2,"zone":'+JSON.stringify(scanZone)+',"entries":{',suffix='}}'
   let bytes=Buffer.byteLength(prefix+suffix)
   const parts=[]
   const keys=[...states.keys()].sort((a,b)=>states.get(b).time-states.get(a).time)
@@ -277,6 +279,12 @@ function cachedCatalog(){
 }
 
 function snap(){
+  const zone=localZone()
+  if(zone!==scanZone){
+    states.clear()
+    scanZone=zone
+    cacheDirty=true
+  }
   const now=Date.now(), todayKey=day(now)
   const activeFiles=listActiveSessionFiles(base)
   const activePaths=new Set(activeFiles.map(f=>f.path))
