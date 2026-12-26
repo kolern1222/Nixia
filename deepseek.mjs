@@ -243,6 +243,7 @@ async function singleRound(body,key,wantStream,recommend,lane,options){
       body:JSON.stringify(body)
     })
     if (!response.ok) {
+      try{await response.body?.cancel()}catch{}
       const errors = {401:'密钥无效，请在 Nixia 更新。',402:'API 余额不足。',403:'密钥没有访问权限。',429:'请求过于频繁，请稍后再试。'}
       return {error:'DeepSeek · '+(errors[response.status] ?? '请求失败（HTTP '+response.status+'）。')}
     }
@@ -285,7 +286,7 @@ async function singleRound(body,key,wantStream,recommend,lane,options){
           }
         }
       }
-      for await (const rawChunk of response.body) {
+      streaming: for await (const rawChunk of response.body) {
         resetIdle()
         options.onActivity?.()
         buf += typeof rawChunk === 'string' ? rawChunk : decoder.decode(rawChunk, {stream:true})
@@ -294,10 +295,11 @@ async function singleRound(body,key,wantStream,recommend,lane,options){
           const line = buf.slice(0, nl)
           buf = buf.slice(nl + 1)
           processLine(line)
+          if(sawDone)break streaming
         }
       }
       buf += decoder.decode()
-      if (buf.trim()) processLine(buf)
+      if (!sawDone && buf.trim()) processLine(buf)
       recordUsage(usage, lane)
       const toolCalls = [...toolMap.entries()].sort((a,b)=>a[0]-b[0]).map(([,v])=>v).filter(v=>v.function.name)
       if (!sawDone && !finishReason) {

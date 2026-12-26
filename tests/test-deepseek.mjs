@@ -109,6 +109,19 @@ try {
     assert.equal(streamed.text,'你好 [已隐藏] 世界')
     assert.deepEqual(chunks,['你好 ','[已隐藏] 世界'])
   }
+  {
+    let cancelled=false,timer
+    global.fetch=async()=>new Response(new ReadableStream({
+      start(ctrl){
+        ctrl.enqueue(new TextEncoder().encode('data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: [DONE]\n\ndata: {"choices":[{"delta":{"content":"late"}}]}\n\n'))
+        timer=setTimeout(()=>ctrl.close(),250)
+      },
+      cancel(){clearTimeout(timer);cancelled=true}
+    }),{headers:{'content-type':'text/event-stream'}})
+    const reply=await deepSeek('done','off',[],false,'relay',0,'deepseek-flash',undefined,{onDelta(){}})
+    assert.equal(reply.text,'ok')
+    assert(cancelled)
+  }
   // v42 DeepSeek local read-only tool loop test
   {
     let step=0
