@@ -46,7 +46,7 @@ let cacheDirty=false
 function statSig(file){
   try{
     const st=fs.statSync(file)
-    return `${st.size}:${Math.floor(st.mtimeMs)}`
+    return [st.dev,st.ino,st.size,st.mtimeMs,st.ctimeMs].join(":")
   }catch{return 'missing'}
 }
 
