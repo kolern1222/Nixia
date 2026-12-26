@@ -1,4 +1,4 @@
-import {sharedCatalog,updateCatalog} from './catalog.mjs'
+import {sharedCatalog,updateCatalog,catalogExpired} from './catalog.mjs'
 import {publishQuota,validLimits,panelVisible,destination} from './share.mjs'
 let preferences
 import {usageDSH} from './dsh.mjs'
@@ -282,7 +282,9 @@ function cachedUsageDSH(todayKey){
 let catalogCacheKey='', catalogCacheVal={}
 function cachedCatalog(){
   const key=`${statSig(path.join(catalogDir,'agy.json'))}|${statSig(path.join(catalogDir,'codex.json'))}|${statSig(path.join(catalogDir,'dsf.json'))}`
-  if(key===catalogCacheKey)return catalogCacheVal
+  const now=Date.now()
+  if(key===catalogCacheKey && !Object.entries(catalogCacheVal).some(([kind,row])=>
+    !row.stale && catalogExpired(kind,row.updated,now)))return catalogCacheVal
   catalogCacheVal=sharedCatalog()
   catalogCacheKey=key
   return catalogCacheVal

@@ -97,3 +97,6 @@ Coordinator+Runner 原 1681 行并置提交准备、进程调度、队列和导�
 
 ## 33 · Codex 模型目录更新后立即通知监控进程
 AGY 目录缺失时 updateCatalog('all') 已写入 Codex 却返回 false，监控漏掉即时发布。将 all 的变化结果直接绑定实际 Codex 写入，Codex 新鲜时仍不刷新。新增隔离缓存 fixture，验证无 AGY 目录时第一次刷新、第二次无变更及失败保留旧目录，无真实 CLI。
+
+## 34 · 模型目录无文件改动时仍按时过期
+monitor 只按 stat 签名缓存，长期不改文件会永远呈现新鲜状态。统一目录时效计算，首次跨越原有 600 或 22200 秒时重新读取一次。使用临时 HOME、假时钟和 monitor stdin sync 入口复现原版超过 600 秒仍 fresh；修后 fresh→stale 正常。未改任何额度规则。

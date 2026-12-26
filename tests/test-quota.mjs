@@ -185,3 +185,4 @@ try {
 await import('./usage-process.mjs')
 await import('./monitor-cache.mjs')
 await import('./monitor-partial.mjs')
+await import('./catalog-expiry.mjs')

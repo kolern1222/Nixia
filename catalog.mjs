@@ -30,6 +30,10 @@ export function normalize(kind,data){
   return [...rows.values()]
 }
 
+export function catalogExpired(kind,updated,now=Date.now()){
+  return now/1000-updated>(kind==='codex'?600:22200)
+}
+
 export function sharedModels(kind,dir=path.join(brain,'runtime/catalog')){
   try{
     const file=path.join(dir,sources[kind]+'.json'),s=fs.lstatSync(file)
@@ -38,7 +42,7 @@ export function sharedModels(kind,dir=path.join(brain,'runtime/catalog')){
     const models=normalize(kind,data)
     if(!models.length)return
     const updated=Number(data.updated)||0
-    return {models,updated,stale:!!data.stale||Date.now()/1000-updated>(kind==='codex'?600:22200)}
+    return {models,updated,stale:!!data.stale||catalogExpired(kind,updated)}
   }catch{}
 }
 
