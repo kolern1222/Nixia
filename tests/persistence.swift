@@ -423,3 +423,21 @@ do {
     assert(result.items.count==4 && result.items["extra"]==nil && result.full)
     assert(result.items[names[0]]?.verifiedData()?.count==2*1024*1024)
 }
+
+do {
+    let batch=Coordinator.StreamBatch()
+    for i in 0..<500 {
+        let event=ToolTrace(id:"a",kind:"command",title:"test",output:String(i),status:"running")
+        let first=batch.append(phase:nil,textDelta:"x",stageId:"one",stageDelta:"y",fileRead:"file",toolEvent:event)
+        assert(first==(i==0))
+    }
+    for id in ["b","a"] {
+        let event=ToolTrace(id:id,kind:"command",title:"test",status:"done")
+        _=batch.append(phase:nil,textDelta:nil,stageId:nil,stageDelta:nil,fileRead:nil,toolEvent:event)
+    }
+    let result=batch.drain()!
+    assert(result.toolEvents.map{$0.id}==["a","b","a"])
+    assert(result.toolEvents[0].output=="499")
+    assert(result.textDelta.count==500 && result.stageDeltas[0].1.count==500)
+    assert(result.fileReads==["file"] && batch.drain()==nil)
+}
