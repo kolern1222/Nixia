@@ -7,7 +7,7 @@ struct ProcessOutput {
 
     // Read both streams fairly on one worker. A descendant can keep an inherited
     // descriptor open long after the process that we launched has exited.
-    static func drain(_ process:Process,streams:[(FileHandle,Int)])->[ProcessOutput] {
+    static func drain(_ process:Process,streams:[(FileHandle,Int)],stopOnOverflow:Bool=false)->[ProcessOutput] {
         var result=streams.map{_ in ProcessOutput()}
         var descriptors=streams.map{pollfd(fd:$0.0.fileDescriptor,events:Int16(POLLIN),revents:0)}
         defer {for (handle,_) in streams {try? handle.close()}}
@@ -36,7 +36,13 @@ struct ProcessOutput {
                 }
                 let kept=min(count,max(0,streams[i].1-result[i].data.count))
                 if kept>0 {result[i].data.append(contentsOf:buffer.prefix(kept))}
-                if kept<count {result[i].truncated=true}
+                if kept<count {
+                    result[i].truncated=true
+                    if stopOnOverflow {
+                        if process.isRunning {process.terminate()}
+                        return result
+                    }
+                }
             }
         }
         for i in descriptors.indices where descriptors[i].fd >= 0 {result[i].truncated=true}

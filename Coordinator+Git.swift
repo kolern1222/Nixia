@@ -217,32 +217,10 @@ extension Coordinator {
         do{try proc.run()}catch{return nil}
         let deadline=DispatchWorkItem{if proc.isRunning {proc.terminate()}}
         DispatchQueue.global(qos:.utility).asyncAfter(deadline:.now()+timeout,execute:deadline)
-        let reader=pipe.fileHandleForReading
-        var data=Data()
-        var truncated=false
-        while true {
-            let chunk=reader.availableData
-            if chunk.isEmpty {break}
-            if data.count < maxBytes {
-                let remain=maxBytes-data.count
-                if chunk.count <= remain {data.append(chunk)}
-                else {
-                    data.append(chunk.prefix(remain))
-                    truncated=true
-                    try? reader.close()
-                    if proc.isRunning {proc.terminate()}
-                    break
-                }
-            } else {
-                truncated=true
-                try? reader.close()
-                if proc.isRunning {proc.terminate()}
-                break
-            }
-        }
+        let output=ProcessOutput.drain(proc,streams:[(pipe.fileHandleForReading,maxBytes)],stopOnOverflow:true)[0]
         proc.waitUntilExit()
         deadline.cancel()
-        return (proc.terminationStatus,data,truncated)
+        return (proc.terminationStatus,output.data,output.truncated)
     }
 
     static func createIsolatedWorktree(repoRoot:String,baseRef:String,groupId:UUID,tag:String)->String? {
@@ -685,36 +663,9 @@ extension Coordinator {
         let blocked:(String)->Bool = vmRelaxed ? FileLinkResolver.isCoreProtected : isSensitivePath
         let gitMarker=root.appendingPathComponent(".git").path
         guard FileManager.default.fileExists(atPath:gitMarker),
-              FileManager.default.isExecutableFile(atPath:"/usr/bin/git") else{return nil}
-        let proc=Process()
-        proc.executableURL=URL(fileURLWithPath:"/usr/bin/git")
-        proc.arguments=["-C",root.path,"ls-files","--cached","--others","--exclude-standard","-z"]
-        let pipe=Pipe()
-        proc.standardOutput=pipe
-        proc.standardError=FileHandle.nullDevice
-        do{try proc.run()}catch{return nil}
-        let maxBytes=2_097_152
-        var overLimit=false
-        let deadline=DispatchWorkItem{
-            if proc.isRunning {proc.terminate()}
-        }
-        DispatchQueue.global(qos:.utility).asyncAfter(deadline:.now()+1.5,execute:deadline)
-        let reader=pipe.fileHandleForReading
-        var data=Data()
-        while true {
-            let chunk=reader.availableData
-            if chunk.isEmpty {break}
-            data.append(chunk)
-            if data.count>maxBytes {
-                overLimit=true
-                try? reader.close()
-                if proc.isRunning {proc.terminate()}
-                break
-            }
-        }
-        proc.waitUntilExit()
-        deadline.cancel()
-        guard !overLimit,proc.terminationReason == .exit,proc.terminationStatus==0 else{return nil}
+              let listing=runGitBytes(cwd:root.path,args:["ls-files","--cached","--others","--exclude-standard","-z"],timeout:1.5,maxBytes:2_097_152),
+              listing.code==0,!listing.truncated else{return nil}
+        let data=listing.data
         let fm=FileManager.default
         var entries:[WorkspaceFileEntry]=[]
         entries.reserveCapacity(256)

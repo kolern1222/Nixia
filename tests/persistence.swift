@@ -380,3 +380,14 @@ do {
     assert(parts[0].data==Data("1234".utf8) && parts[0].truncated)
     assert(parts[1].data==Data("abc".utf8) && !parts[1].truncated)
 }
+
+do {
+    let process=Process(),pipe=Pipe()
+    process.executableURL=URL(fileURLWithPath:"/bin/sh")
+    process.arguments=["-c","printf 123456"]
+    process.standardOutput=pipe
+    try! process.run()
+    let part=ProcessOutput.drain(process,streams:[(pipe.fileHandleForReading,3)],stopOnOverflow:true)[0]
+    process.waitUntilExit()
+    assert(part.data==Data("123".utf8) && part.truncated)
+}
