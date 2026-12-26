@@ -1933,3 +1933,14 @@ do {
         assert(stream.blocks(md)==MarkdownParser.blocks(md,useCache:false))
     }
 }
+
+do {
+    let heading="   # 标题"
+    let quote="   > 引用"
+    let parse:(String)->[MarkdownBlock]={MarkdownParser.blocks($0,useCache:false)}
+    assert(parse(heading)==[.heading(level:1,text:"标题")])
+    assert(parse(quote)==[.quote(lines:["引用"])])
+    assert(parse(" "+heading)==[.paragraph(text:" "+heading)])
+    assert(parse(" "+quote)==[.paragraph(text:" "+quote)])
+    assert(parse("   ~~~swift\n内容\n    ~~~\n   ~~~")==[.codeBlock(language:"swift",code:"内容\n    ~~~")])
+}

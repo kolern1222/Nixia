@@ -20,7 +20,6 @@ enum MarkdownParser {
     }
 
     private static func isDividerLine(_ trimmed:String)->Bool {
-        guard trimmed.count>=3 else{return false}
         var marker:Character?
         var count=0
         for ch in trimmed {
@@ -36,10 +35,19 @@ enum MarkdownParser {
         return count>=3
     }
 
+    // A fourth leading space excludes these block markers. Avoid counting
+    // all grapheme clusters twice on each line of a streaming reply.
+    private static func blockStart(_ line:String)->Substring? {
+        var rest=line[...]
+        for _ in 0..<3 {
+            guard rest.first==" " else{return rest}
+            rest=rest.dropFirst()
+        }
+        return rest.first==" " ? nil:rest
+    }
+
     private static func parseFenceOpen(_ line:String)->(marker:Character,count:Int,lang:String)? {
-        let trimmed=line.drop(while:{$0 == " "})
-        let leadingSpaces=line.count-trimmed.count
-        guard leadingSpaces<=3,let first=trimmed.first,first == "`" || first == "~" else{return nil}
+        guard let trimmed=blockStart(line),let first=trimmed.first,first == "`" || first == "~" else{return nil}
         let count=trimmed.prefix(while:{$0 == first}).count
         guard count>=3 else{return nil}
         let info=trimmed.dropFirst(count).trimmingCharacters(in:.whitespaces)
@@ -48,16 +56,14 @@ enum MarkdownParser {
     }
 
     private static func isFenceClose(_ line:String,marker:Character,minCount:Int)->Bool {
-        let trimmed=line.drop(while:{$0 == " "})
-        guard line.count-trimmed.count<=3,let first=trimmed.first,first == marker else{return false}
+        guard let trimmed=blockStart(line),let first=trimmed.first,first == marker else{return false}
         let count=trimmed.prefix(while:{$0 == marker}).count
         guard count>=minCount else{return false}
         return trimmed.dropFirst(count).trimmingCharacters(in:.whitespaces).isEmpty
     }
 
     private static func parseHeading(_ line:String)->(level:Int,text:String)? {
-        let trimmed=line.drop(while:{$0 == " "})
-        guard line.count-trimmed.count<=3,trimmed.first == "#" else{return nil}
+        guard let trimmed=blockStart(line),trimmed.first == "#" else{return nil}
         let level=trimmed.prefix(while:{$0 == "#"}).count
         guard (1...6).contains(level) else{return nil}
         let after=trimmed.dropFirst(level)
@@ -99,8 +105,7 @@ enum MarkdownParser {
     }
 
     private static func parseQuoteLine(_ line:String)->String? {
-        let trimmed=line.drop(while:{$0 == " "})
-        guard line.count-trimmed.count<=3,trimmed.first == ">" else{return nil}
+        guard let trimmed=blockStart(line),trimmed.first == ">" else{return nil}
         let after=trimmed.dropFirst()
         if after.first == " " {return String(after.dropFirst())}
         return String(after)
