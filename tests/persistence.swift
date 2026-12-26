@@ -477,3 +477,13 @@ do {
     try Data([0,1]).write(to:file)
     assert(WorkbenchController.loadPreviewLines(file,limit:10)==nil)
 }
+
+do {
+    let controller=WorkbenchController()
+    controller.openChangesForDirectory(repo498.path,label:"compare",baseRef:base498)
+    controller.closePane()
+    assert(!controller.isOpen && !controller.gitLoading)
+    assert(controller.overrideGitPath==nil && controller.overrideGitLabel==nil && controller.overrideGitBaseRef==nil)
+    RunLoop.current.run(until:Date().addingTimeInterval(0.1))
+    assert(controller.gitRoot==nil && controller.selectedDiffPath==nil)
+}

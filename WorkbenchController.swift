@@ -94,12 +94,17 @@ final class WorkbenchController:ObservableObject {
         else {tab = .browser;isOpen=true}
     }
 
+    private func resetComparison(){
+        overrideGitPath=nil
+        overrideGitLabel=nil
+        overrideGitBaseRef=nil
+        diffLoadTicket=UUID()
+    }
+
     func toggleChangesTab(workspace:String?){
         if isOpen && tab == .changes && overrideGitPath == nil {closePane()}
         else {
-            overrideGitPath=nil
-            overrideGitLabel=nil
-            overrideGitBaseRef=nil
+            resetComparison()
             tab = .changes
             isOpen=true
             refreshGitChanges(workspace:workspace)
@@ -117,10 +122,7 @@ final class WorkbenchController:ObservableObject {
     }
 
     func clearOverrideGit(workspace:String?){
-        overrideGitPath=nil
-        overrideGitLabel=nil
-        overrideGitBaseRef=nil
-        diffLoadTicket=UUID()
+        resetComparison()
         refreshGitChanges(workspace:workspace)
     }
 
@@ -172,6 +174,7 @@ final class WorkbenchController:ObservableObject {
                 self.gitChanges=files
                 let userChangedPick = self.selectedDiffPath != keepPath && self.selectedDiffPath != nil && files.contains(where:{$0.path == self.selectedDiffPath})
                 if !userChangedPick {
+                    self.diffLoadTicket=UUID()
                     self.selectedDiffPath=pick?.path
                     self.selectedDiffText=diff
                 }
@@ -308,8 +311,10 @@ final class WorkbenchController:ObservableObject {
 
     func closePane(){
         isOpen=false
-        overrideGitPath=nil
-        overrideGitLabel=nil
+        resetComparison()
+        gitRefreshTicket=UUID()
+        gitLoading=false
+        lastRequestedWorkspace=nil
         teardownBrowser()
     }
 
