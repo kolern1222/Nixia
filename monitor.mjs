@@ -1,3 +1,4 @@
+import {replaceCache} from './cache-file.mjs'
 import {sharedCatalog,updateCatalog,catalogExpired} from './catalog.mjs'
 import {publishQuota,validLimits,panelVisible,destination} from './share.mjs'
 let preferences
@@ -134,12 +135,8 @@ function saveScanCache(){
     bytes+=cost
   }
   const body=prefix+parts.join(',')+suffix
-  const tmp=`${scanCacheFile}.${process.pid}.${Date.now()}.tmp`
-  try{
-    fs.mkdirSync(path.dirname(scanCacheFile),{mode:0o700,recursive:true})
-    fs.writeFileSync(tmp,body,{mode:0o600,flag:'wx'})
-    fs.renameSync(tmp,scanCacheFile)
-  }catch{cacheDirty=true;try{fs.unlinkSync(tmp)}catch{}}
+  try{replaceCache(scanCacheFile,body)}catch{cacheDirty=true}
+
 }
 
 loadScanCache()

@@ -1,3 +1,4 @@
+import {replaceCache} from './cache-file.mjs'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -74,11 +75,7 @@ export function refreshCodexFromLocalCache(
     if(!names.length)return false
     const nowSec=Math.floor(Date.now()/1000)
     const out={models:names,updated:nowSec,stale:false,levels:levelMap,checked:nowSec}
-    fs.mkdirSync(cacheDir,{recursive:true,mode:0o700})
-    const target=path.join(cacheDir,'codex.json')
-    const tmp=target+'.'+process.pid+'.'+Date.now()+'.tmp'
-    fs.writeFileSync(tmp,JSON.stringify(out,null,2),{mode:0o600,flag:'wx'})
-    fs.renameSync(tmp,target)
+    replaceCache(path.join(cacheDir,'codex.json'),JSON.stringify(out,null,2))
     return true
   }catch{return false}
 }

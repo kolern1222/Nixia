@@ -1,3 +1,4 @@
+import {replaceCache} from './cache-file.mjs'
 import path from 'node:path'
 import os from 'node:os'
 import fs from 'node:fs'
@@ -26,14 +27,10 @@ export function publishQuota(accounts,limits,file=destination){
   }
   const body=JSON.stringify(state)
   if(last===body&&fs.existsSync(file))return
-  const tmp=`${file}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2,8)}.tmp`
   try{
-    fs.mkdirSync(path.dirname(file),{mode:0o700,recursive:true})
-    fs.writeFileSync(tmp,body,{mode:0o600,flag:'wx'})
-    fs.renameSync(tmp,file)
+    replaceCache(file,body)
     last=body
   }catch{
-    try{fs.unlinkSync(tmp)}catch{}
     /* 共享额度缓存不可写时不影响主面板正常工作 */
   }
 }
