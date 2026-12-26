@@ -1,3 +1,4 @@
+import {textPrefix} from './text.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
@@ -93,8 +94,9 @@ export async function runDSH(text,emit,signal,bin=executable,model='',effort='',
       proc.stdout.setEncoding('utf8')
       proc.stdout.on('data',data=>{
         resetIdle()
+        if(truncated)return
         const outCap=options?.vmRelaxed===true?160000:65000
-        const part=data.slice(0,outCap-body.length)
+        const part=textPrefix(data,outCap-body.length)
         if(part.length<data.length)truncated=true
         if(part){
           body+=part

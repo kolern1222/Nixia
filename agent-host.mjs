@@ -179,12 +179,12 @@ function extractAcpText(content){
 
 function summarizeRawInput(raw){
   if(!raw)return ''
-  if(typeof raw==='string')return raw.slice(0,300)
+  if(typeof raw==='string')return textPrefix(raw,300)
   const cmd=raw.command||raw.CommandLine||raw.commandLine||raw.cmd
-  if(typeof cmd==='string')return cmd.slice(0,300)
+  if(typeof cmd==='string')return textPrefix(cmd,300)
   const p=raw.path||raw.file_path||raw.AbsolutePath||raw.TargetFile||raw.dir
-  if(typeof p==='string')return p.slice(0,300)
-  try{return JSON.stringify(raw).slice(0,300)}catch{return ''}
+  if(typeof p==='string')return textPrefix(p,300)
+  try{return textPrefix(JSON.stringify(raw),300)}catch{return ''}
 }
 
 export function createToolTracker(emit){
@@ -193,15 +193,15 @@ export function createToolTracker(emit){
   let sequence=0
   function record(ev){
     if(!ev||typeof ev!=='object')return null
-    let id=String(ev.id||"").slice(0,120)
+    let id=textPrefix(String(ev.id||"").toWellFormed(),120)
     if(!id){do{id=`tool-${++sequence}`}while(byId.has(id))}
     const prev=byId.get(id)
     const merged={
       id,
       kind:ev.kind||prev?.kind||'tool',
-      title:String(ev.title??prev?.title??'工具调用').slice(0,120),
-      ...(ev.detail!=null||prev?.detail!=null?{detail:String(ev.detail??prev?.detail??'').slice(0,300)}:{}),
-      ...(ev.output!=null||prev?.output!=null?{output:String(ev.output??prev?.output??'').slice(0,2000)}:{}),
+      title:textPrefix(String(ev.title??prev?.title??'工具调用').toWellFormed(),120),
+      ...(ev.detail!=null||prev?.detail!=null?{detail:textPrefix(String(ev.detail??prev?.detail??'').toWellFormed(),300)}:{}),
+      ...(ev.output!=null||prev?.output!=null?{output:textPrefix(String(ev.output??prev?.output??'').toWellFormed(),2000)}:{}),
       ...(typeof ev.exitCode==='number'?{exitCode:ev.exitCode}:typeof prev?.exitCode==='number'?{exitCode:prev.exitCode}:{}),
       ...(typeof ev.durationMs==='number'?{durationMs:ev.durationMs}:typeof prev?.durationMs==='number'?{durationMs:prev.durationMs}:{}),
       status:ev.status||prev?.status||'running'
@@ -654,7 +654,7 @@ export async function run(input,emit,transport=connect,signal,internal=false,sha
           toolTracker.record({
             id:String(u.toolCallId||`acp-${++fsToolSeq}`),
             kind:mapToolKind(u.kind||u.title),
-            title:String(u.title||'工具调用').slice(0,120),
+            title:String(u.title||'工具调用'),
             detail:summarizeRawInput(u.rawInput),
             status:toolStatus(u.status)
           })
@@ -663,7 +663,7 @@ export async function run(input,emit,transport=connect,signal,internal=false,sha
           const outText=extractAcpText(u.content)||extractAcpText(u.rawOutput)
           toolTracker.record({
             id:String(u.toolCallId),
-            ...(u.title?{title:String(u.title).slice(0,120)}:{}),
+            ...(u.title?{title:String(u.title)}:{}),
             ...(u.kind?{kind:mapToolKind(u.kind)}:{}),
             ...(u.rawInput?{detail:summarizeRawInput(u.rawInput)}:{}),
             ...(outText?{output:outText}:{}),

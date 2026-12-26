@@ -24,6 +24,13 @@ try{
   await assert.rejects(runDSH('task',()=>{},undefined,tool,'','bad'),/强度/)
   put('echo "credential private" >&2; exit 1')
   await assert.rejects(runDSH('task',()=>{},undefined,tool),e=>e.message.includes('登录')&&!e.message.includes('private'))
+  put("printf '%064999d' 0; printf '🌃x'")
+  const chunks=[]
+  const long=await runDSH('task',e=>{if(e.delta)chunks.push(e.delta)},undefined,tool)
+  assert.equal(chunks.join('').isWellFormed(),true)
+  assert.equal(chunks.join('').length,64999)
+  assert.equal(long.text.isWellFormed(),true)
+  assert.match(long.text,/已截断/)
   put('echo partial; echo private >&2; exit 2')
   const partial=await runDSH('task',()=>{},undefined,tool)
   assert.match(partial.text,/partial.*中断/s)
