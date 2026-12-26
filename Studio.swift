@@ -103,7 +103,7 @@ private func command(_ s:NativeSession)->String? {
           s.cwd.rangeOfCharacter(from:.controlCharacters)==nil else{return nil}
     return "cd -- "+quote(s.cwd)+" && "+quote(binary)+(s.runner == .codex ? " resume ":" --resume ")+quote(s.id)
 }
-private func readHistory(_ session:NativeSession,_ answer:String,vmRelaxed:Bool=false,completion:@escaping(BridgeReply)->Void) {
+private func readHistory(_ session:NativeSession,_ answer:String,question:String,vmRelaxed:Bool=false,completion:@escaping(BridgeReply)->Void) {
     let p=pet.process("bridge")
     DispatchQueue.global(qos:.utility).async {
         let input=Pipe(),output=Pipe()
@@ -130,6 +130,7 @@ private func readHistory(_ session:NativeSession,_ answer:String,vmRelaxed:Bool=
         }
         do {
             var data=["id":session.id,"runner":session.runner.rawValue,"cwd":session.cwd,"anchor":answer]
+            if session.runner == .acp {data["anchorQuestion"]=question}
             data["turnId"]=session.turnId
             let request=try JSONSerialization.data(withJSONObject:["session":data,"path":session.cwd,"vmRelaxed":vmRelaxed] as [String:Any])
             try p.run()
@@ -285,7 +286,7 @@ struct Studio:View {
                     }
                     Button("读取进度"){
                         loading=true;turns=[];anchor=item.id;status="正在读取原生会话…"
-                        readHistory(s,item.output,vmRelaxed:desk.vmRelaxedMode){reply in
+                        readHistory(s,item.output,question:item.plan.text,vmRelaxed:desk.vmRelaxedMode){reply in
                             loading=false;turns=reply.rows ?? []
                             status=reply.error ?? (turns.isEmpty ? "已是最新。":"确认内容后写回当前任务。")
                         }

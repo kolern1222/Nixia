@@ -58,7 +58,13 @@ export async function pull(s,path,transport=connect,options={}){
       check(!malformed,incomplete)
       check(typeof s.anchor==='string' && s.anchor.trim(),missing)
       check(size<=4000000,'历史过长，未导入。')
-      const anchors=history.map((x,i)=>x.answer.trim()===s.anchor?.trim()?i:-1).filter(i=>i>=0)
+      let anchors=history.map((x,i)=>x.answer.trim()===s.anchor?.trim()?i:-1).filter(i=>i>=0)
+      // Only disambiguate repeated answers. Native prompts may contain extra context.
+      const question=typeof s.anchorQuestion==='string'?s.anchorQuestion.trim():''
+      if(anchors.length>1 && question)anchors=anchors.filter(i=>{
+        const prompt=history[i].question.trim()
+        return prompt===question || prompt.endsWith('\n\n'+question) || prompt.endsWith('\n\n=== 本轮任务 ===\n'+question)
+      })
       check(anchors.length===1,missing)
       rows=history.slice(anchors[0]+1)
     }

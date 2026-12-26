@@ -41,3 +41,19 @@ thread.turns=[{id:'old'},{id:'old'}]
 await assert.rejects(pull(s,cwd,mock),/交接位置/)
 await assert.rejects(pull({...a,anchor:' '},cwd,mock),/交接位置/)
 console.log('AGY pagination, cursor cycles and ambiguous anchor handling OK')
+const repeated=(kind,event)=>mock(kind,msg=>{
+  const u=msg.params.update
+  if(u.sessionUpdate==='agent_message_chunk')u.content.text='好的。'
+  event(msg)
+})
+const duplicate={...a,anchor:'好的。'}
+await assert.rejects(pull(duplicate,cwd,repeated),/交接位置/)
+assert.deepEqual((await pull({...duplicate,anchorQuestion:'first'},cwd,repeated)).rows,[{question:'second',answer:'好的。'}])
+assert.deepEqual((await pull({...duplicate,anchorQuestion:'second'},cwd,repeated)).rows,[])
+await assert.rejects(pull({...duplicate,anchorQuestion:'unknown'},cwd,repeated),/交接位置/)
+const contextual=(kind,event)=>repeated(kind,msg=>{
+  const u=msg.params.update
+  if(u.sessionUpdate==='user_message_chunk')u.content.text='system\n\ncontext\n\n=== 本轮任务 ===\n'+u.content.text
+  event(msg)
+})
+assert.equal((await pull({...duplicate,anchorQuestion:'first'},cwd,contextual)).rows.length,1)
