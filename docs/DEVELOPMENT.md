@@ -10,6 +10,7 @@
 | JobModels.swift | 任务、步骤、工作区、用量与持久化数据模型 |
 | Ledger.swift、PendingResults.swift、UntrackedBackup.swift | 本地存储、写入失败恢复及未跟踪文件备份 |
 | agent-host.mjs、brain.mjs、bridge.mjs | 模型进程、协作步骤及通信 |
+| tool-traces.mjs、host-tools.mjs | 工具事件归并、批量读取和工具描述 |
 | quota.mjs、deepseek.mjs、dsh.mjs | 用量和服务适配 |
 
 - 在 Linux 或 macOS 上运行 bash tests/check-portable.sh 可验证版本、SQLite 写入顺序、Node 语法、打包清单和模拟回归。该入口无需 Swift 图形环境。
