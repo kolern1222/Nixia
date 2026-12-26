@@ -183,3 +183,4 @@ try {
   console.log('Quota normalization, ownership, expiry, errors, balance, daily counters, v456 guards and v491 ds hydrate OK')
 } finally {process.env.HOME=oldHome;fs.rmSync(root,{recursive:true,force:true})}
 await import('./usage-process.mjs')
+await import('./monitor-cache.mjs')

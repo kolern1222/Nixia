@@ -88,8 +88,16 @@ function saveScanCache(){
   for(const [k,a] of states.entries()){
     if(a.quota && (a.stamp||0)>bestQuotaStamp){bestQuotaStamp=a.stamp||0;bestQuotaKey=k}
   }
-  const entries={}
-  for(const [k,a] of states.entries()){
+  const prefix='{"version":1,"entries":{',suffix='}}'
+  let bytes=Buffer.byteLength(prefix+suffix)
+  const parts=[]
+  const keys=[...states.keys()].sort((a,b)=>states.get(b).time-states.get(a).time)
+  if(bestQuotaKey){
+    keys.splice(keys.indexOf(bestQuotaKey),1)
+    keys.unshift(bestQuotaKey)
+  }
+  for(const k of keys){
+    const a=states.get(k)
     if(!Number.isFinite(a.size) || !Number.isFinite(a.time))continue
     const prunedDaily={}
     if(a.daily && typeof a.daily==='object'){
@@ -97,7 +105,7 @@ function saveScanCache(){
         if(dk>=cutoffDay)prunedDaily[dk]=dv
       }
     }
-    entries[k]={
+    const entry={
       offset:a.offset||0,
       size:a.size,
       time:a.time,
@@ -114,28 +122,22 @@ function saveScanCache(){
       ...(typeof a.hit==='number'?{hit:a.hit}:{}),
       ...(typeof a.ctx==='number'?{ctx:a.ctx}:{})
     }
-  }
-  let body=JSON.stringify({version:1,entries})
-  if(Buffer.byteLength(body,'utf8')>=480*1024){
-    const orderedKeys=Object.keys(entries).sort((ka,kb)=>entries[ka].time-entries[kb].time)
-    for(const key of orderedKeys){
-      if(key===bestQuotaKey)continue
-      delete entries[key]
-      body=JSON.stringify({version:1,entries})
-      if(Buffer.byteLength(body,'utf8')<460*1024)break
+    const part=JSON.stringify(k)+':'+JSON.stringify(entry)
+    const cost=Buffer.byteLength(part)+(parts.length?1:0)
+    if(bytes+cost>=480*1024){
+      if(k===bestQuotaKey)continue
+      break
     }
-    if(Buffer.byteLength(body,'utf8')>=480*1024 && bestQuotaKey in entries){
-      delete entries[bestQuotaKey]
-      body=JSON.stringify({version:1,entries})
-    }
+    parts.push(part)
+    bytes+=cost
   }
-  if(Buffer.byteLength(body,'utf8')>=512*1024)return
+  const body=prefix+parts.join(',')+suffix
   const tmp=`${scanCacheFile}.${process.pid}.${Date.now()}.tmp`
   try{
     fs.mkdirSync(path.dirname(scanCacheFile),{mode:0o700,recursive:true})
     fs.writeFileSync(tmp,body,{mode:0o600,flag:'wx'})
     fs.renameSync(tmp,scanCacheFile)
-  }catch{try{fs.unlinkSync(tmp)}catch{}}
+  }catch{cacheDirty=true;try{fs.unlinkSync(tmp)}catch{}}
 }
 
 loadScanCache()
