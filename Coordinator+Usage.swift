@@ -241,6 +241,24 @@ extension Coordinator {
         return String(line.prefix(20))
     }
 
+    static func readAuxiliaryResponse(_ process:Process,input:Pipe,output:Pipe,request:HostRequest,timeout:TimeInterval)->Data {
+        let deadline=DispatchWorkItem {
+            guard process.isRunning else{return}
+            process.terminate()
+            DispatchQueue.global(qos:.utility).asyncAfter(deadline:.now()+3){
+                if process.isRunning {Darwin.kill(process.processIdentifier,SIGKILL)}
+            }
+        }
+        DispatchQueue.global(qos:.utility).asyncAfter(deadline:.now()+timeout,execute:deadline)
+        defer {deadline.cancel()}
+        do {try input.fileHandleForWriting.write(contentsOf:JSONEncoder().encode(request))}
+        catch {if process.isRunning {process.terminate()}}
+        try? input.fileHandleForWriting.close()
+        let data=output.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return data
+    }
+
     func triggerAutoTitleIfNeeded(for jobId:UUID){
         guard autoRenameEnabled else{return}
         guard let target=(job.id == jobId ? job : jobs.first(where:{$0.id==jobId})),
@@ -270,13 +288,7 @@ extension Coordinator {
         p.standardInput=input;p.standardOutput=out
         do{try p.run()}catch{return}
         DispatchQueue.global(qos:.utility).async{
-            do{try input.fileHandleForWriting.write(contentsOf:JSONEncoder().encode(req))}catch{}
-            try? input.fileHandleForWriting.close()
-            let deadline=DispatchWorkItem{if p.isRunning {p.terminate()}}
-            DispatchQueue.global(qos:.utility).asyncAfter(deadline:.now()+12,execute:deadline)
-            let data=out.fileHandleForReading.readDataToEndOfFile()
-            p.waitUntilExit()
-            deadline.cancel()
+            let data=Self.readAuxiliaryResponse(p,input:input,output:out,request:req,timeout:12)
             var smartTitle=""
             var titleUsage:InputUsage?
             for line in data.split(separator:10) {
@@ -575,13 +587,7 @@ extension Coordinator {
             return
         }
         DispatchQueue.global(qos:.utility).async{
-            do{try input.fileHandleForWriting.write(contentsOf:JSONEncoder().encode(req))}catch{}
-            try? input.fileHandleForWriting.close()
-            let deadline=DispatchWorkItem{if p.isRunning {p.terminate()}}
-            DispatchQueue.global(qos:.utility).asyncAfter(deadline:.now()+25,execute:deadline)
-            let data=out.fileHandleForReading.readDataToEndOfFile()
-            p.waitUntilExit()
-            deadline.cancel()
+            let data=Self.readAuxiliaryResponse(p,input:input,output:out,request:req,timeout:25)
             let response=Self.compactResponse(data)
             DispatchQueue.main.async{
                 commitSummary(response.text ?? fallback,response.usage,response.text==nil)

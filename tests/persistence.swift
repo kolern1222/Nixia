@@ -353,3 +353,16 @@ do {
     let item=GitChangeFile(path:b.lastPathComponent,status:"U",added:0,deleted:0,isUntracked:true)
     assert(GitDiffHelper.loadDiff(directory.path,file:item).contains("64 KB"))
 }
+
+do {
+    let sleeper=Process(),input=Pipe(),output=Pipe()
+    sleeper.executableURL=URL(fileURLWithPath:"/bin/sleep")
+    sleeper.arguments=["10"]
+    sleeper.standardInput=input
+    sleeper.standardOutput=output
+    let request=HostRequest(dsTokens:"0",codexFloor:"0",action:"compact",kind:"deepseek",model:"",reviewer:"",effort:"off",text:"timeout")
+    try sleeper.run()
+    let start=Date()
+    let result=Coordinator.readAuxiliaryResponse(sleeper,input:input,output:output,request:request,timeout:0.2)
+    assert(result.isEmpty && !sleeper.isRunning && Date().timeIntervalSince(start)<6)
+}
