@@ -35,6 +35,16 @@ try {
     assert.equal(daily.summary14d.total,10)
     assert.equal(daily.summary30d.total,18)
   }
+  const cache=path.join(home,'codex-dragon-pet','daily_cache.json')
+  const data=JSON.parse(fs.readFileSync(cache,'utf8'))
+  const bucket=data.entries[path.join(dir,'0.jsonl')].daily
+  bucket[Object.keys(bucket)[0]]=null
+  fs.writeFileSync(cache,JSON.stringify(data))
+  assert.equal(show('scripts/telemetry.mjs',7).summary7d.total,4)
+  fs.unlinkSync(cache)
+  fs.mkdirSync(cache)
+  assert.equal(show('scripts/telemetry.mjs',7).summary7d.total,4)
+  assert.deepEqual(fs.readdirSync(path.dirname(cache)),['daily_cache.json'])
   const copy=path.join(home,'夜间 #1.mjs')
   fs.copyFileSync('scripts/telemetry.mjs',copy)
   assert.equal(show(copy,7).summary30d.total,18)

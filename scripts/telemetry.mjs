@@ -68,12 +68,15 @@ function readJsonSafe(filePath, fallback) {
 }
 
 function writeJsonAtomic(filePath, data) {
+  let tmp;
   try {
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
-    const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+    tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n', 'utf8');
     fs.renameSync(tmp, filePath);
-  } catch {}
+  } catch {
+    if (tmp) try { fs.unlinkSync(tmp); } catch {}
+  }
 }
 
 function walkJsonlFiles(dirPath, out = []) {
@@ -386,6 +389,14 @@ export function getDailyTokens(options = {}) {
   return aggregateDays(options, codexHome, listSessionFiles(codexHome));
 }
 
+function validDailyMap(map) {
+  if (!map || typeof map !== 'object' || Array.isArray(map)) return false;
+  return Object.entries(map).every(([day, row]) =>
+    /^\d{4}-\d{2}-\d{2}$/.test(day) && row &&
+    ['total', 'input', 'cached', 'output', 'reasoning'].every(key =>
+      Number.isFinite(row[key]) && row[key] >= 0));
+}
+
 function aggregateDays(options, codexHome, files, recent) {
   const days = Math.max(7, Math.min(365, Number(options.days) || 126));
   const nowMs = Number(options.nowMs) || Date.now();
@@ -406,7 +417,7 @@ function aggregateDays(options, codexHome, files, recent) {
   for (const fi of files) {
     const cached = validCache[fi.path];
     let dailyMap;
-    if (cached && cached.identity === fi.identity && cached.size === fi.size && cached.mtimeMs === fi.mtimeMs && cached.daily) {
+    if (cached && cached.identity === fi.identity && cached.size === fi.size && cached.mtimeMs === fi.mtimeMs && validDailyMap(cached.daily)) {
       dailyMap = cached.daily;
       nextEntries[fi.path] = cached;
     } else {
