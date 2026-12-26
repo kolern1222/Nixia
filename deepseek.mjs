@@ -226,6 +226,20 @@ export function serializeToolResult(toolResult,cap=24000){
   return JSON.stringify(wrap)
 }
 
+function matchToolCalls(calls,round){
+  const reserved=new Set(calls.map(call=>call?.id))
+  const seen=new Set()
+  return calls.map((call,index)=>{
+    let id=call?.id
+    if(typeof id!=='string'||!id.trim()||seen.has(id)){
+      id='call_'+round+'_'+index
+      while(reserved.has(id)||seen.has(id))id+='_'
+    }
+    seen.add(id)
+    return {...call,id}
+  })
+}
+
 async function singleRound(body,key,wantStream,recommend,lane,options,saveUsage){
   const idleMs=recommend ? 15000 : 120000
   const ctrl=new AbortController()
@@ -427,7 +441,7 @@ export async function deepSeek(question, effort, history=[], recommend=false, la
         return {text:pick,...(u?{usage:u}:{})}
       }
       if (hasTools && !forceFinal && r.toolCalls.length > 0 && round < maxRounds - 1) {
-        const batch = r.toolCalls.slice(0,8)
+        const batch = matchToolCalls(r.toolCalls.slice(0,8),round)
         const assistantMsg = {role:'assistant',content:r.full||'',tool_calls:batch}
         if (r.reasoning) assistantMsg.reasoning_content = r.reasoning
         messages.push(assistantMsg)
@@ -450,7 +464,7 @@ export async function deepSeek(question, effort, history=[], recommend=false, la
           const results = await Promise.all(batch.map(async tc => {
             const parsed = parseToolArgs(tc.function.arguments)
             if (!parsed.ok) {
-              return {role:'tool',tool_call_id:tc.id||'call_0',content:JSON.stringify({error:parsed.error})}
+              return {role:'tool',tool_call_id:tc.id,content:JSON.stringify({error:parsed.error})}
             }
             options.signal?.throwIfAborted()
             let toolResult
@@ -461,14 +475,14 @@ export async function deepSeek(question, effort, history=[], recommend=false, la
               toolResult = {error:'本地工具执行异常：'+String(toolErr?.message || toolErr || '未知错误').slice(0,160)}
             }
             options.signal?.throwIfAborted()
-            return {role:'tool',tool_call_id:tc.id||'call_0',content:serializeToolResult(toolResult,24000)}
+            return {role:'tool',tool_call_id:tc.id,content:serializeToolResult(toolResult,24000)}
           }))
           messages.push(...results)
         } else {
           for (const tc of batch) {
             const parsed = parseToolArgs(tc.function.arguments)
             if (!parsed.ok) {
-              messages.push({role:'tool',tool_call_id:tc.id||'call_0',content:JSON.stringify({error:parsed.error})})
+              messages.push({role:'tool',tool_call_id:tc.id,content:JSON.stringify({error:parsed.error})})
               continue
             }
             options.signal?.throwIfAborted()
@@ -480,7 +494,7 @@ export async function deepSeek(question, effort, history=[], recommend=false, la
               toolResult = {error:'本地工具执行异常：'+String(toolErr?.message || toolErr || '未知错误').slice(0,160)}
             }
             options.signal?.throwIfAborted()
-            messages.push({role:'tool',tool_call_id:tc.id||'call_0',content:serializeToolResult(toolResult,24000)})
+            messages.push({role:'tool',tool_call_id:tc.id,content:serializeToolResult(toolResult,24000)})
           }
         }
         continue

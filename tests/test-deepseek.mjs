@@ -179,6 +179,7 @@ try {
     await assert.rejects(deepSeek('cancel','off',[],false,'relay',0,'deepseek-flash',undefined,{tools,signal:ctrl.signal,onToolCall:async name=>{seen.push(name);ctrl.abort();return {}}}),{name:'AbortError'})
     assert.deepEqual(seen,['run_command'])
   }
+  await import("./tool-ids.mjs")
   // v461: >8 tool_calls trims assistantMsg.tool_calls to match returned tool messages
   {
     let step=0
