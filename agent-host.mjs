@@ -562,7 +562,7 @@ export async function run(input,emit,transport=connect,signal,internal=false,sha
   let usage
   let sessionId,threadId,turnId,client,settle,answer='',cut=false,deniedPermission=''
   const ended=new Promise(resolve=>{settle=resolve})
-  const finals=[]
+  let completedText='',completedCut=false,hasFinal=false
   const complete=new Set()
   const filesRead=[]
   const filesReadKeys=new Map()
@@ -729,8 +729,18 @@ export async function run(input,emit,transport=connect,signal,internal=false,sha
       }
     }
     if(method==='item/completed' && p.item?.type==='agentMessage' && typeof p.item.text==='string' && !complete.has(p.item.id)){
-      complete.add(p.item.id)
-      finals.push(p.item)
+      if(p.item.id!=null)complete.add(p.item.id)
+      if(p.item.phase==='final_answer' && !hasFinal){
+        hasFinal=true
+        completedText=''
+        completedCut=false
+      }
+      if(!hasFinal || p.item.phase==='final_answer'){
+        const separator=completedText?'\n\n':''
+        const left=outputCap-completedText.length
+        if(separator.length+p.item.text.length>left)completedCut=true
+        completedText+=separator.slice(0,left)+p.item.text.slice(0,Math.max(0,left-separator.length))
+      }
     }
     if(method==='turn/completed' && (!turnId||turnId===p.turn?.id))settle(p.turn?.status||'failed')
   }
@@ -876,9 +886,7 @@ export async function run(input,emit,transport=connect,signal,internal=false,sha
       signal?.throwIfAborted()
       check(status!=='timeout','Codex 空闲等待超时，已中止，请核对后再试。')
       check(status==='completed','Codex 未正常完成，请核对后再试。')
-      const final=finals.filter(x=>x.phase==='final_answer')
-      const full=(final.length?final:finals).map(x=>x.text).join('\n\n')
-      if(full){cut=full.length>outputCap;answer=full.slice(0,outputCap)}
+      if(completedText){cut=completedCut;answer=completedText}
     }
     signal?.throwIfAborted()
     // Some ACP versions end a quota failure with a normal end_turn.

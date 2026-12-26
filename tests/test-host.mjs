@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {run} from '../agent-host.mjs'
-function fake({reply='AGY 正文',used=22,forbidden=false,unsupported=false,hang=false}={}){
+function fake({messages,reply='AGY 正文',used=22,forbidden=false,unsupported=false,hang=false}={}){
   const calls=[]
   let cleaned=false
   const transport=(kind,event)=>{
@@ -41,7 +41,9 @@ function fake({reply='AGY 正文',used=22,forbidden=false,unsupported=false,hang
           if(!hang){
             event({method:'item/agentMessage/delta',params:{threadId:'other',delta:'private'}})
             event({method:'item/agentMessage/delta',params:{threadId:'abc',delta:'正文'}})
-            event({method:'item/completed',params:{...params,item:{type:'agentMessage',phase:'final_answer',text:'正文',id:'i'}}})
+            for(const item of messages??[{text:'正文',id:'i'}]){
+              event({method:'item/completed',params:{...params,item:{type:'agentMessage',phase:'final_answer',...item}}})
+            }
             event({method:'turn/completed',params})
           }
           return {turn:{id:'t'}}
@@ -944,3 +946,11 @@ console.log('Native session IDs, stale history, cached token counts, scope misma
 }
 await import('./trace-window.mjs')
 await import('./catalog-refresh.mjs')
+
+{
+  const answer=async messages=>(await run({kind:'codex',action:'run',text:'示例'},()=>{},fake({messages}).transport)).text
+  assert.equal(await answer([{text:'one'},{text:'two'}]),'one\n\ntwo')
+  assert.equal(await answer([{text:'one',id:'a'},{text:'one',id:'a'}]),'one')
+  assert.equal(await answer([{text:'a'.repeat(75000),phase:'commentary',id:'b'},{text:'done',id:'c'}]),'done')
+  assert.equal(await answer([{text:'x'.repeat(65001)}]),'x'.repeat(65000)+'\n（长回复已截断）')
+}

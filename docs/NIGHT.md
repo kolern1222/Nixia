@@ -106,3 +106,6 @@ monitor 只按 stat 签名缓存，长期不改文件会永远呈现新鲜状态
 
 ## 36 · 内存压力和窗口隐藏时释放可重建的时间线与 Markdown 缓存
 旧 trimTransientMemory 仅清理工程文件列表，仍通过 cachedTimelineSlots 引用完整旧步骤。清空三个派生缓存和 Markdown 两个 NSCache，保留 liveBuffers、队列、任务原数据。新增 Swift 检查清理后重算结果一致，核对隐藏和 memory pressure 入口。真实 VM 内存峰值待测。
+
+## 37 · Codex 终态正文按输出预算累积并保留无 ID 的多段答案
+原实现保留所有完成消息对象、最后整段 join 再截断；无 ID 记录会在 Set 中互相覆盖。现在按既有输出上限增量保留文字，看到明确 final_answer 即释放先前草稿，仍对有 ID 的重复事件去重。宿主 run mock 覆盖两段无 ID 正文、重复 ID、超长草稿后短终答和超限提示，全套 host 回归通过。
