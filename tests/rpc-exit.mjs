@@ -34,3 +34,25 @@ for(const reply of [true,false]){
   }
 }
 console.log('RPC delayed final bytes and inherited descriptor timeout OK')
+
+for(const failed of [false,true]){
+  const fixture=Object.assign(new EventEmitter(),{
+    stdin:new PassThrough(),stdout:new PassThrough(),stderr:new PassThrough(),exitCode:null
+  })
+  const events=[]
+  const client=connect('codex',event=>events.push(event.method),{fixture})
+  const keepAlive=setTimeout(()=>{},2000)
+  try {
+    const result=client.rpc('closed',{},300)
+    if(failed)fixture.stdout.destroy(new Error('read failed'))
+    else fixture.stdout.end()
+    await assert.rejects(result,/程序已断开/)
+    fixture.emit('close',0)
+    assert.deepEqual(events,['disconnected'])
+  } finally {
+    clearTimeout(keepAlive)
+    await client.close()
+    fixture.stdout.destroy()
+    fixture.stderr.destroy()
+  }
+}

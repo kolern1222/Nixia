@@ -857,6 +857,8 @@ export function connect(kind, onEvent=()=>{}, options={}) {
   })
   proc.stdin.on('error',fail)
   const lines=createInterface({input:proc.stdout})
+  lines.once("error",fail)
+  lines.once("close",()=>queueMicrotask(fail))
   lines.on('line',line=>{
     touchIdle()
     let msg
