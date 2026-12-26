@@ -54,3 +54,15 @@ cursor=db.cursor()
 for key,order in [('a',['one','two']),('b',['third']),('none',[]),('a',['one','two'])]:
     assert [row[0] for row in cursor.execute(step_sql,(key,))] == order
 db.close()
+
+upsert_sql = re.search(r'"(INSERT OR REPLACE INTO step\(job_id,step_id,ord,payload\) VALUES[^"]+)"',full_source).group(1)
+db = sqlite3.connect(':memory:')
+db.execute('CREATE TABLE step(job_id,step_id,ord,payload,PRIMARY KEY(job_id,step_id))')
+db.executemany(upsert_sql,[('a','one',0,b'first'),('a','two',1,b'sibling')])
+db.execute(upsert_sql,('a','one',0,b'new'))
+db.execute('SAVEPOINT write_job')
+db.execute(upsert_sql,('a','two',1,b'wrong'))
+db.execute('ROLLBACK TO SAVEPOINT write_job')
+db.execute('RELEASE SAVEPOINT write_job')
+assert db.execute(step_sql,('a',)).fetchall()==[('one',b'new'),('two',b'sibling')]
+db.close()

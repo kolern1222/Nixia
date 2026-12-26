@@ -123,17 +123,26 @@ final class Ledger {
             jobs.append(job)
         }
     }
-    private func upsertStepUnlocked(jobId:String,ord:Int,step:RelayStep) throws {
+    private func upsertStepsUnlocked(_ job:Job,only ids:Set<UUID>?=nil) throws {
+        guard ids?.isEmpty != true else{return}
+        let jobId=job.id.uuidString
+        let encoder=JSONEncoder()
+        var pending=ids ?? []
         var stmt:OpaquePointer?
         guard sqlite3_prepare_v2(db,"INSERT OR REPLACE INTO step(job_id,step_id,ord,payload) VALUES(?,?,?,?)",-1,&stmt,nil)==SQLITE_OK else{throw Fault.database}
         defer{sqlite3_finalize(stmt)}
-        let data=try JSONEncoder().encode(step)
         let transient=unsafeBitCast(-1,to:sqlite3_destructor_type.self)
-        guard sqlite3_bind_text(stmt,1,jobId,-1,transient)==SQLITE_OK,
-              sqlite3_bind_text(stmt,2,step.id.uuidString,-1,transient)==SQLITE_OK,
-              sqlite3_bind_int(stmt,3,Int32(ord))==SQLITE_OK,
-              data.withUnsafeBytes({sqlite3_bind_blob(stmt,4,$0.baseAddress,Int32($0.count),transient)})==SQLITE_OK,
-              sqlite3_step(stmt)==SQLITE_DONE else{throw Fault.database}
+        for (ord,step) in job.steps.enumerated() {
+            if ids != nil && pending.remove(step.id)==nil {continue}
+            let data=try encoder.encode(step)
+            guard sqlite3_reset(stmt)==SQLITE_OK else{throw Fault.database}
+            guard sqlite3_bind_text(stmt,1,jobId,-1,transient)==SQLITE_OK,
+                  sqlite3_bind_text(stmt,2,step.id.uuidString,-1,transient)==SQLITE_OK,
+                  sqlite3_bind_int(stmt,3,Int32(ord))==SQLITE_OK,
+                  data.withUnsafeBytes({sqlite3_bind_blob(stmt,4,$0.baseAddress,Int32($0.count),transient)})==SQLITE_OK,
+                  sqlite3_step(stmt)==SQLITE_DONE else{throw Fault.database}
+        }
+        guard pending.isEmpty else{throw Fault.invalidRecord}
     }
     private func writeUnlocked(_ job:Job,changedSteps:Set<UUID>?=nil) throws {
         // 使用 SAVEPOINT，兼顾独立调用与 save/detach 的外层 BEGIN IMMEDIATE 事务。
@@ -153,11 +162,7 @@ final class Ledger {
                   sqlite3_step(stmt)==SQLITE_DONE else{throw Fault.database}
             if let changedSteps {
                 // Append/update only. Other running steps may already be newer on disk.
-                var pending=changedSteps
-                for (ord,step) in job.steps.enumerated() where pending.remove(step.id) != nil {
-                    try upsertStepUnlocked(jobId:jobId,ord:ord,step:step)
-                }
-                guard pending.isEmpty else{throw Fault.invalidRecord}
+                try upsertStepsUnlocked(job,only:changedSteps)
                 var count:OpaquePointer?
                 guard sqlite3_prepare_v2(db,"SELECT count(*) FROM step WHERE job_id=?",-1,&count,nil)==SQLITE_OK else{throw Fault.database}
                 defer{sqlite3_finalize(count)}
@@ -169,9 +174,7 @@ final class Ledger {
                 defer{sqlite3_finalize(delStmt)}
                 guard sqlite3_bind_text(delStmt,1,jobId,-1,transient)==SQLITE_OK,
                       sqlite3_step(delStmt)==SQLITE_DONE else{throw Fault.database}
-                for (ord,step) in job.steps.enumerated() {
-                    try upsertStepUnlocked(jobId:jobId,ord:ord,step:step)
-                }
+                try upsertStepsUnlocked(job)
             }
             guard sqlite3_exec(db,"RELEASE SAVEPOINT write_job",nil,nil,nil)==SQLITE_OK else{throw Fault.database}
         } catch {
