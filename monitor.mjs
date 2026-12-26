@@ -235,7 +235,7 @@ function agy(){
       agyCacheKey=key
     }catch{
       agyCacheRow=null
-      agyCacheKey=key
+      agyCacheKey=key==='missing|missing'?key:''
     }finally{db?.close()}
   }
   if(!agyCacheRow)return '未连接'
