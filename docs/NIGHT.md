@@ -166,3 +166,6 @@ Linux 重现 sh 后台 sleep 导致父进程约 1 ms 退出而 EOF 延迟约 1 s
 
 ## 56 · 将任务数据模型与 SQLite 持久层分离
 原 Ledger.swift 前半段是任务、步骤和用量的可编码类型。拆入 JobModels.swift，仅依赖 Foundation，保留全部字段、默认值和编码实现。逐字节重组核验、SQL 写入及读回测试、版本检查通过。同步订正第 55 项原文件行数为 977。未编译 Swift。
+
+## 57 · 没有旧版内嵌步骤时跳过无效的 SQLite 迁移写入
+每次打开已迁移数据库都执行 INSERT SELECT 和 UPDATE，对全部任务额外解析两次 JSON。沿用原始校验扫描，无候选时直接提交；有旧数据时仍在同一事务迁移。用仓库原 SQL 和内存 SQLite 核对空表、已拆分、旧版、未知字段和顺序，未改变 schema。Swift 事务流程待 Mac。

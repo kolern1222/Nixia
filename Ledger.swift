@@ -38,6 +38,7 @@ final class Ledger {
             var stmt:OpaquePointer?
             guard sqlite3_prepare_v2(db,sql,-1,&stmt,nil)==SQLITE_OK else{throw Fault.database}
             defer{sqlite3_finalize(stmt)}
+            var needsMigration=false
             while true {
                 let result=sqlite3_step(stmt)
                 if result==SQLITE_DONE {break}
@@ -47,6 +48,11 @@ final class Ledger {
                 let old=try JSONDecoder().decode(Job.self,from:payload)
                 guard old.id.uuidString==String(cString:key),sqlite3_column_int(stmt,2)==0,
                       Set(old.steps.map(\.id)).count==old.steps.count else{throw Fault.invalidRecord}
+                needsMigration=true
+            }
+            guard needsMigration else{
+                guard sqlite3_exec(db,"COMMIT",nil,nil,nil)==SQLITE_OK else{throw Fault.database}
+                return
             }
             let migrate="""
             INSERT INTO step(job_id,step_id,ord,payload)

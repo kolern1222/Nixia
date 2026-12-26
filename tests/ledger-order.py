@@ -28,3 +28,20 @@ with sqlite3.connect(':memory:') as db:
     row = db.execute(query).fetchone()
     assert json.loads(row[1])['updated'] == 1
     assert len(row) == 3 and row[2] == 3
+
+migration = full_source.split('private func migrateEmbeddedSteps()',1)[1].split('deinit',1)[0]
+scan, move = re.findall(r'let (?:sql|migrate)="""(.*?)"""', migration, re.S)
+db = sqlite3.connect(':memory:')
+db.executescript('CREATE TABLE job(id,updated,payload);CREATE TABLE step(job_id,step_id,ord,payload);')
+assert not db.execute(scan).fetchall()
+db.execute("INSERT INTO job VALUES('current',1,?)",(json.dumps({'steps':[]}),))
+assert not db.execute(scan).fetchall()
+steps = [{'id':'ABC','field':2},{'id':'DEF','field':1}]
+db.execute("INSERT INTO job VALUES('old',1,?)",(json.dumps({'steps':steps,'future':7}),))
+assert [row[0] for row in db.execute(scan)] == ['old']
+db.executescript('BEGIN IMMEDIATE;'+move)
+assert not db.execute(scan).fetchall()
+assert [json.loads(row[0]) for row in db.execute('SELECT payload FROM step ORDER BY ord')] == steps
+assert json.loads(db.execute("SELECT payload FROM job WHERE id='old'").fetchone()[0]) == {'steps':[],'future':7}
+db.close()
+assert migration.index('guard needsMigration else') < migration.index('let migrate=')
