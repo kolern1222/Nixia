@@ -710,6 +710,7 @@ export async function runShellTurbo(baseDir,command,cwdOpt,options={}){
     let outHead='', outTail='', errHead='', errTail='', liveTail=''
     let stdoutTruncated=false, stderrTruncated=false
     let aborted=false, timedOut=false, settled=false, killer=null, outTimer=null, lastEmitAt=0
+    const suffix=(text,cap)=>text.slice(-cap).replace(/^[\uDC00-\uDFFF]/,'')
     const pushHeadTail=(head,tail,headCap,tailCap,chunk,isTruncated)=>{
       if(!isTruncated){
         const totalCap=headCap+tailCap
@@ -719,19 +720,19 @@ export async function runShellTurbo(baseDir,command,cwdOpt,options={}){
           return {head:combined.slice(0,headCap),tail:combined.slice(headCap),truncated:false}
         }
         const combined=head+tail+chunk
-        return {head:combined.slice(0,headCap),tail:combined.slice(-tailCap),truncated:true}
+        return {head:combined.slice(0,headCap).replace(/[\uD800-\uDBFF]$/,''),tail:suffix(combined,tailCap),truncated:true}
       }
-      const nextTail=chunk.length>=tailCap?chunk.slice(-tailCap):(tail+chunk).slice(-tailCap)
+      const nextTail=suffix(chunk.length>=tailCap?chunk:tail+chunk,tailCap)
       return {head,tail:nextTail,truncated:true}
     }
     const pushLive=chunk=>{
-      if(chunk)liveTail=(liveTail+chunk).slice(-1400)
+      if(chunk)liveTail=suffix(liveTail+chunk,1400)
     }
     const emitTail=()=>{
       if(settled||!onOutput)return
       lastEmitAt=Date.now()
       if(!liveTail)return
-      try{onOutput(liveTail.length>1200?'…\n'+liveTail.slice(-1200):liveTail)}catch{}
+      try{onOutput(liveTail.length>1200?'…\n'+suffix(liveTail,1200):liveTail)}catch{}
     }
     const scheduleOutput=()=>{
       if(settled||!onOutput)return
