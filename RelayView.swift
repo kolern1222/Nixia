@@ -981,7 +981,7 @@ struct RelayView:View {
         .alert(item:$rollbackTarget){step in
             Alert(
                 title:Text("回滚到此步之前？"),
-                message:Text("将恢复已跟踪文件及有备份的未跟踪文件（\(step.untrackedBackup?.count ?? 0) / \(step.preUntracked?.count ?? 0)）。新增文件移入废纸篓，快照列表不全时跳过清理。"),
+                message:Text((step.untrackedBackupFull == true ? "快照备份空间不足，未备份的内容无法恢复。\n":"")+"将恢复已跟踪文件及有备份的未跟踪文件（\(step.untrackedBackup?.count ?? 0) / \(step.preUntracked?.count ?? 0)）。新增文件移入废纸篓，快照列表不全时跳过清理。"),
                 primaryButton:.destructive(Text("确认回滚")){desk.rollbackStep(step.id,async:true)},
                 secondaryButton:.cancel(Text("取消"))
             )

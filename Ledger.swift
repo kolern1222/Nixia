@@ -218,6 +218,7 @@ struct RelayStep:Codable,Identifiable,Equatable {
     var preSnapshotRef:String?
     var preIndexRef:String?
     var untrackedBackup:[String:UntrackedBackup]?
+    var untrackedBackupFull:Bool?
     var preUntracked:[String]?
     var preUntrackedTruncated:Bool?
     var worktreePath:String?

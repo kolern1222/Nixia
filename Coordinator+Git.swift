@@ -42,7 +42,7 @@ extension Coordinator {
         return (proc.terminationStatus,String(decoding:data,as:UTF8.self),truncated)
     }
 
-    typealias GitSnapshot=(ref:String,indexRef:String?,untracked:[String],truncated:Bool,identity:String,backup:[String:UntrackedBackup])
+    typealias GitSnapshot=(ref:String,indexRef:String?,untracked:[String],truncated:Bool,identity:String,backup:[String:UntrackedBackup],full:Bool)
 
     static func repositoryIdentity(_ root:String)->String? {
         let url=URL(fileURLWithPath:root).standardizedFileURL.resolvingSymlinksInPath()
@@ -83,8 +83,8 @@ extension Coordinator {
             }
         } else {isTruncated=true}
         guard repositoryIdentity(root)==identity else{return nil}
-        let backup=UntrackedBackup.capture(untracked,root:URL(fileURLWithPath:root))
-        return (ref,indexRef,untracked,isTruncated,identity,backup)
+        let backup=UntrackedBackup.captureReport(untracked,root:URL(fileURLWithPath:root))
+        return (ref,indexRef,untracked,isTruncated,identity,backup.items,backup.full)
     }
 
     func applySnapshot(_ snap:GitSnapshot,to step:inout RelayStep){
@@ -92,6 +92,7 @@ extension Coordinator {
         step.preSnapshotRef=snap.ref
         step.preIndexRef=snap.indexRef
         step.untrackedBackup=snap.backup.isEmpty ? nil:snap.backup
+        step.untrackedBackupFull=snap.full ? true:nil
         step.preUntracked=snap.untracked
         step.preUntrackedTruncated=snap.truncated
     }

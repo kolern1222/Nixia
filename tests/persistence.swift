@@ -268,3 +268,21 @@ let aliasBackup499=UntrackedBackup.capture(["loose-local.txt"],root:alias499)
 assert(aliasBackup499["loose-local.txt"]?.verifiedData()==Data("original".utf8))
 let aliasSnapshot499=Coordinator.captureGitSnapshot(workspace:alias499.path)
 assert(aliasSnapshot499?.backup["loose-local.txt"]==aliasBackup499["loose-local.txt"])
+
+do {
+    let sandbox=URL(fileURLWithPath:CommandLine.arguments[1])
+    let filler=sandbox.appendingPathComponent("UntrackedBackup/capacity-test")
+    try Data().write(to:filler,options:.withoutOverwriting)
+    defer {try? FileManager.default.removeItem(at:filler)}
+    let handle=try FileHandle(forWritingTo:filler)
+    try handle.truncate(atOffset:134217728)
+    try handle.close()
+    let names=(1...4).map{"large-\($0)"}
+    for name in names {
+        try Data(repeating:42,count:2097152).write(to:v496Repo.appendingPathComponent(name))
+    }
+    defer {for name in names {try? FileManager.default.removeItem(at:v496Repo.appendingPathComponent(name))}}
+    let report=UntrackedBackup.captureReport(names+["loose-local.txt"],root:v496Repo)
+    assert(report.full && report.items==aliasBackup499)
+    assert(aliasBackup499["loose-local.txt"]?.verifiedData()==Data("original".utf8))
+}

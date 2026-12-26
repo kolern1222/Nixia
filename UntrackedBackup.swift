@@ -24,7 +24,11 @@ struct UntrackedBackup:Codable,Equatable {
         return url
     }
     static func capture(_ paths:[String],root:URL)->[String:Self] {
-        guard !paths.isEmpty else{return [:]}
+        captureReport(paths,root:root).items
+    }
+    static func captureReport(_ paths:[String],root:URL)->(items:[String:Self],full:Bool) {
+        guard !paths.isEmpty else{return ([:],false)}
+        var full=false
         let root=root.standardizedFileURL.resolvingSymlinksInPath()
         lock.lock();defer{lock.unlock()}
         let fm=FileManager.default,dir=folder
@@ -43,18 +47,23 @@ struct UntrackedBackup:Codable,Equatable {
                       let size=attrs[.size] as? NSNumber,size.intValue<=min(limit,budget),
                       let data=try? Data(contentsOf:url),data.count==size.intValue else{continue}
                 let key=hash(data),file=dir.appendingPathComponent(key)
-                budget-=data.count
-                if !fm.fileExists(atPath:file.path) {
+                if fm.fileExists(atPath:file.path) {
+                    guard let stored=try? file.resourceValues(forKeys:[.fileSizeKey]),
+                          stored.fileSize==data.count,(try? Data(contentsOf:file))==data else{continue}
+                } else {
                     let cost=max(4096,data.count)
-                    guard cost<=free else{continue}
-                    try data.write(to:file,options:.atomic)
-                    try fm.setAttributes([.posixPermissions:0o600],ofItemAtPath:file.path)
-                    free-=cost
+                    guard cost<=free else{full=true;continue}
+                    do {
+                        try data.write(to:file,options:.atomic)
+                        free-=cost
+                        try fm.setAttributes([.posixPermissions:0o600],ofItemAtPath:file.path)
+                    } catch {continue}
                 }
+                budget-=data.count
                 result[path]=Self(digest:key,mode:(attrs[.posixPermissions] as? NSNumber)?.intValue ?? 0o600)
             }
-        }catch{return result}
-        return result
+        }catch{return (result,full)}
+        return (result,full)
     }
     func verifiedData()->Data? {
         guard digest.count==64,digest.allSatisfy({$0.isHexDigit}),
