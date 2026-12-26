@@ -699,6 +699,10 @@ extension Coordinator {
 
     func trimTransientMemory(){
         workspaceCache=nil
+        cachedTimelineSlots=nil
+        cachedTaskUsage=nil
+        cachedContextBudget=nil
+        MarkdownParser.clearInlineCache()
     }
 
     private static func scanViaGit(root:URL,maxFiles:Int,vmRelaxed:Bool=false)->(entries:[WorkspaceFileEntry],truncated:Bool)? {

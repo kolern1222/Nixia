@@ -1839,6 +1839,10 @@ let slots2=v496Desk.timelineSlots
 assert(usage1 == usage2 && budget1 == budget2 && slots1.map(\.id) == slots2.map(\.id))
 assert(v496Desk.cachedTaskUsage?.tick == tickBefore)
 assert(v496Desk.cachedContextBudget != nil && v496Desk.cachedTimelineSlots?.tick == tickBefore)
+v496Desk.trimTransientMemory()
+assert(v496Desk.cachedTaskUsage==nil && v496Desk.cachedContextBudget==nil && v496Desk.cachedTimelineSlots==nil)
+assert(v496Desk.taskUsageSummary()==usage1 && v496Desk.contextBudgetInfo()==budget1)
+assert(v496Desk.timelineSlots.map(\.id)==slots1.map(\.id))
 let oldRatio=v496Desk.compactThresholdRatio
 v496Desk.compactThresholdRatio=0.60
 let budget3=v496Desk.contextBudgetInfo()

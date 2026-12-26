@@ -103,3 +103,6 @@ monitor 只按 stat 签名缓存，长期不改文件会永远呈现新鲜状态
 
 ## 35 · 快聊 Codex 复用进程组回收与父进程监控
 原 ask.mjs 只对组长发送 TERM/KILL，子进程可在停止后常驻。临时入口替换真实可执行文件为假 CLI 验证旧版残留。改用已有 spawnManaged 和 terminateGroup，保留所有 CLI 参数，退出前等待组清理，捕获缺失答案文件。Node 快聊正常响应、TERM、SIGKILL 和原 DeepSeek mock 通过。宿主 SIGKILL 后临时目录仍可能留存。
+
+## 36 · 内存压力和窗口隐藏时释放可重建的时间线与 Markdown 缓存
+旧 trimTransientMemory 仅清理工程文件列表，仍通过 cachedTimelineSlots 引用完整旧步骤。清空三个派生缓存和 Markdown 两个 NSCache，保留 liveBuffers、队列、任务原数据。新增 Swift 检查清理后重算结果一致，核对隐藏和 memory pressure 入口。真实 VM 内存峰值待测。
