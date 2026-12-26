@@ -851,7 +851,7 @@ extension Coordinator {
             list[idx]=incoming
             return true
         }
-        if list.count>=160 {return false}
+        if list.count>=160 {list.removeFirst(list.count-159)}
         list.append(incoming)
         return true
     }

@@ -76,7 +76,8 @@ extension RelayView {
                         let parts=[readN>0 ? "读 \(readN)":nil,editN>0 ? "改 \(editN)":nil,cmdN>0 ? "命令 \(cmdN)":nil].compactMap{$0}
                         let durStr=totalMs>=1000 ? String(format:" · %.1fs",Double(totalMs)/1000) : ""
                         let summarySuffix=parts.isEmpty ? "" : (" · "+parts.joined(separator:" / "))
-                        Text("工作过程 · \(traces.count) 次\(summarySuffix)\(durStr)")
+                        let windowLabel=traces.count>=160 ? "最近 ":""
+                        Text("工作过程 · \(windowLabel)\(traces.count) 次\(summarySuffix)\(durStr)")
                             .font(.system(size:11,weight:.medium)).foregroundStyle(failCount>0 ? rust:sage)
                             .lineLimit(1)
                         if failCount>0 {

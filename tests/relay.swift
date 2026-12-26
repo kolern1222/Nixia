@@ -1878,3 +1878,9 @@ MarkdownParser.clearInlineCache()
 let b3=MarkdownParser.blocks(mdSample96,useCache:true)
 assert(b3 == b1)
 print("v496 zero-subprocess findGitRoot, QueueLiveBuffer, O(1) caches, blocks cache, meta-only persist & async submit/cleanupWorktree OK")
+
+var recentTraceWindow=[ToolTrace]()
+for i in 1...201 {
+    Coordinator.upsertToolTrace(ToolTrace(id:String(i),kind:"command",title:"test",status:"done"),into:&recentTraceWindow)
+}
+assert(recentTraceWindow.count==160 && recentTraceWindow.first?.id=="42" && recentTraceWindow.last?.id=="201")

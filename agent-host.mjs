@@ -179,12 +179,14 @@ function summarizeRawInput(raw){
   try{return JSON.stringify(raw).slice(0,300)}catch{return ''}
 }
 
-function createToolTracker(emit){
+export function createToolTracker(emit){
   const traces=[]
   const byId=new Map()
+  let sequence=0
   function record(ev){
     if(!ev||typeof ev!=='object')return null
-    const id=String(ev.id||`tool-${traces.length+1}`).slice(0,120)
+    let id=String(ev.id||"").slice(0,120)
+    if(!id){do{id=`tool-${++sequence}`}while(byId.has(id))}
     const prev=byId.get(id)
     const merged={
       id,
@@ -201,7 +203,7 @@ function createToolTracker(emit){
       if(idx>=0)traces[idx]=merged
       byId.set(id,merged)
     }else{
-      if(traces.length>=160)return null
+      if(traces.length>=160)byId.delete(traces.shift().id)
       traces.push(merged)
       byId.set(id,merged)
     }
@@ -437,7 +439,7 @@ export async function run(input,emit,transport=connect,signal,internal=false,sha
       },brainAsk,execRunner,collectVerifySnapshot)
       if(brainTools.traces.length){
         const merged=[...brainTools.traces,...(planResult.toolTraces||[])]
-        return {...planResult,toolTraces:merged}
+        return {...planResult,toolTraces:merged.slice(-160)}
       }
       return planResult
     }finally{

@@ -942,3 +942,4 @@ console.log('Native session IDs, stale history, cached token counts, scope misma
   assert.equal((await run(req,()=>{},fake({reply:quoted}).transport)).text,quoted)
   console.log('v497 ACP quota failure with end_turn OK')
 }
+await import('./trace-window.mjs')
