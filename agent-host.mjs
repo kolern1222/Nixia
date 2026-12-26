@@ -142,6 +142,13 @@ function validateImages(rawImages,vmRelaxed=false){
   return valid
 }
 
+function toolStatus(status, fallback){
+  if(status==='completed')return 'done'
+  if(['failed','declined','cancelled','canceled','interrupted'].includes(status))return 'failed'
+  if(status==='in_progress'||status==='pending')return 'running'
+  return fallback
+}
+
 function mapToolKind(raw){
   const k=String(raw||'').toLowerCase()
   if(k.includes('exec')||k.includes('command')||k.includes('shell')||k.includes('bash')||k.includes('run'))return 'command'
@@ -648,10 +655,10 @@ export async function run(input,emit,transport=connect,signal,internal=false,sha
             kind:mapToolKind(u.kind||u.title),
             title:String(u.title||'工具调用').slice(0,120),
             detail:summarizeRawInput(u.rawInput),
-            status:u.status==='completed'?'done':(u.status==='failed'||u.status==='cancelled')?'failed':'running'
+            status:toolStatus(u.status)
           })
         }else if(u?.sessionUpdate==='tool_call_update' && u.toolCallId){
-          const st=u.status==='completed'?'done':(u.status==='failed'||u.status==='cancelled')?'failed':'running'
+          const st=toolStatus(u.status)
           const outText=extractAcpText(u.content)||extractAcpText(u.rawOutput)
           toolTracker.record({
             id:String(u.toolCallId),
@@ -693,7 +700,7 @@ export async function run(input,emit,transport=connect,signal,internal=false,sha
     }
     if(method==='item/completed' && p.item?.type==='commandExecution' && typeof p.item.command==='string'){
       recordRead((isTurbo?'命令: ':'只读命令: ')+p.item.command.slice(0,80),0)
-      const st=p.item.status==='completed'&&(p.item.exitCode==null||p.item.exitCode===0)?'done':(p.item.status==='failed'||p.item.status==='declined'||(typeof p.item.exitCode==='number'&&p.item.exitCode!==0))?'failed':'done'
+      const st=typeof p.item.exitCode==='number'&&p.item.exitCode!==0?'failed':toolStatus(p.item.status,'done')
       toolTracker.record({
         id:String(p.item.id||`cmd-${++fsToolSeq}`),
         kind:'command',
@@ -724,7 +731,7 @@ export async function run(input,emit,transport=connect,signal,internal=false,sha
           title:`改动 ${paths.length} 个文件`,
           detail:paths.join(', '),
           ...(diffs.length?{output:diffs.join('\n\n')}:{}),
-          status:p.item.status==='failed'||p.item.status==='declined'?'failed':'done'
+          status:toolStatus(p.item.status,'done')
         })
       }
     }

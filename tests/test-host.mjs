@@ -334,6 +334,8 @@ console.log('Native session IDs, stale history, cached token counts, scope misma
           emit({method:'item/started',params:{threadId:'img-t',turnId:'tu-1',item:{id:'c1',type:'commandExecution',command:'echo hi'}}})
           emit({method:'item/completed',params:{threadId:'img-t',turnId:'tu-1',item:{id:'c1',type:'commandExecution',command:'echo hi',aggregatedOutput:'hi\n',exitCode:0,durationMs:42,status:'completed'}}})
           emit({method:'item/completed',params:{threadId:'img-t',turnId:'tu-1',item:{id:'f1',type:'fileChange',changes:[{path:'a.swift',diff:'+let x=1'}],status:'completed'}}})
+          emit({method:'item/completed',params:{threadId:'img-t',turnId:'tu-1',item:{id:'c2',type:'commandExecution',command:'pwd',changes:[{path:'a.swift',diff:'+let x=1'}],status:'cancelled'}}})
+          emit({method:'item/completed',params:{threadId:'img-t',turnId:'tu-1',item:{id:'f2',type:'fileChange',changes:[{path:'a.swift',diff:'+let x=1'}],status:'interrupted'}}})
           emit({method:'item/completed',params:{threadId:'img-t',turnId:'tu-1',item:{id:'m1',type:'agentMessage',phase:'final_answer',text:'ok'}}})
           emit({method:'turn/completed',params:{threadId:'img-t',turn:{id:'tu-1',status:'completed'}}})
           return {turn:{id:'tu-1'}}
@@ -343,7 +345,8 @@ console.log('Native session IDs, stale history, cached token counts, scope misma
     }
     const cxRes=await run({kind:'codex',action:'run',text:'看图',workspacePath:process.cwd(),workspaceMode:'turbo',images:[{path:tmpImg,mimeType:'image/png',name:'test.png'}]},e=>codexEvents.push(e),codexImgTransport)
     assert.ok(capturedTurnInput.some(x=>x.type==='localImage' && x.path===fsMod.realpathSync(tmpImg)))
-    assert.equal(cxRes.toolTraces.length,2)
+    assert.equal(cxRes.toolTraces.length,4)
+    assert.deepEqual(cxRes.toolTraces.slice(2).map(t=>t.status),['failed','failed'])
     assert.equal(cxRes.toolTraces[0].kind,'command')
     assert.equal(cxRes.toolTraces[0].exitCode,0)
     assert.equal(cxRes.toolTraces[0].durationMs,42)
@@ -362,6 +365,7 @@ console.log('Native session IDs, stale history, cached token counts, scope misma
           capturedAcpPrompt=p.prompt
           emit({method:'session/update',params:{sessionId:p.sessionId,update:{sessionUpdate:'tool_call',toolCallId:'tc1',kind:'execute',title:'ls',rawInput:{command:'ls -la'}}}})
           emit({method:'session/update',params:{sessionId:p.sessionId,update:{sessionUpdate:'tool_call_update',toolCallId:'tc1',status:'completed',content:[{type:'text',text:'README.md'}]}}})
+          emit({method:'session/update',params:{sessionId:p.sessionId,update:{sessionUpdate:'tool_call_update',toolCallId:'tc1',title:'Details'}}})
           emit({method:'session/update',params:{sessionId:p.sessionId,update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:'done'}}}})
           return {stopReason:'end_turn'}
         }
@@ -371,6 +375,7 @@ console.log('Native session IDs, stale history, cached token counts, scope misma
     const agyRes=await run({kind:'acp',action:'run',model:'gemini-4-neon',text:'看图',workspaceMode:'machine-readonly',images:[{path:tmpImg,mimeType:'image/png',name:'test.png'}]},()=>{},agyImgTransport)
     assert.ok(capturedAcpPrompt.some(x=>x.type==='image' && x.mimeType==='image/png' && x.data.length>20))
     assert.equal(agyRes.toolTraces.length,1)
+    assert.equal(agyRes.toolTraces[0].title,'Details')
     assert.equal(agyRes.toolTraces[0].status,'done')
     assert.ok(agyRes.toolTraces[0].output.includes('README.md'))
     console.log('v458 toolEvent / toolTraces & multimodal image forwarding OK')
