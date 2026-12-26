@@ -46,3 +46,6 @@ Coordinator+Runner 原 1681 行并置提交准备、进程调度、队列和导�
 
 ## 16 · 拆分嵌入浏览器、发送状态和队列视图
 将千行 WorkbenchPane 内 WebKit 容器及分隔控件移入 EmbeddedBrowserView，RelayComposer 中发送状态与队列、路由面板各自归组。完整字节重组检查通过，保留私有 QueueLiveRowMeta 和使用方同文件，构建入口继续自动枚举根目录 Swift。GUI 操作、签名和编译未验证。
+
+## 17 · 连接正常关闭也检查仍存活的 CLI 子进程组
+额外生命周期缺陷。模拟 ACP 主进程收到 EOF 正常退出，子进程忽略 TERM。原 shutdown 看到组长 exitCode 后跳过回收。仅对托管连接在 close 再检查进程组，组已空立即返回；不改变普通 shell 后台命令。新增连接 API 回归和已有六条取消回归均通过。真实 CLI 与 macOS 进程组行为待复测。另从 16 的 bundle 独立克隆，git fsck、完整 Node 语法和八组 mock、SQLite、版本检查均通过。

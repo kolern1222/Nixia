@@ -924,7 +924,8 @@ export function connect(kind, onEvent=()=>{}, options={}) {
         proc.once('exit',done)
       })
     }
-    if(signal?.aborted || (proc.exitCode==null && proc.signalCode==null))await terminateGroup(proc)
+    // The leader may have exited on EOF while its helpers kept running.
+    await terminateGroup(proc)
     if(isTemp)fs.rmSync(cwd,{recursive:true,force:true})
   }
   signal?.addEventListener('abort',cancel,{once:true})
