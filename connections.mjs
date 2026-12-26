@@ -821,7 +821,9 @@ export function connect(kind, onEvent=()=>{}, options={}) {
     options?.onActivity?.()
     for(const cb of calls.values())cb.resetIdle?.()
   }
+  let drainTimer
   function fail(){
+    clearTimeout(drainTimer)
     if(closed)return
     closed=true
     const errHint=stderrTail.trim().split(/\r?\n/).slice(-3).join(' | ').slice(0,220)
@@ -831,7 +833,14 @@ export function connect(kind, onEvent=()=>{}, options={}) {
     emitEvent({method:'disconnected'})
   }
   proc.once('error',fail)
-  proc.once('exit',fail)
+  // exit may precede the final stdout bytes. close follows stream drainage.
+  proc.once('close',fail)
+  proc.once('exit',()=>{
+    if(!closed){
+      drainTimer=setTimeout(fail,400)
+      drainTimer.unref()
+    }
+  })
   proc.stdin.on('error',fail)
   const lines=createInterface({input:proc.stdout})
   lines.on('line',line=>{
@@ -935,6 +944,7 @@ export function connect(kind, onEvent=()=>{}, options={}) {
     queueMicrotask(()=>{close().catch(()=>{})})
   }
   async function shutdown(){
+    clearTimeout(drainTimer)
     signal?.removeEventListener('abort',cancel)
     closed=true
     const reason=signal?.aborted ? signal.reason : new Notice('程序已断开。')

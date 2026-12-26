@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict'
+import {EventEmitter} from 'node:events'
+import {PassThrough} from 'node:stream'
+import {readFileSync} from 'node:fs'
+
+// Deterministically deliver the last bytes after the child exit notification.
+const source=readFileSync('connections.mjs','utf8')
+  .replace('const exe=isACP?agy:cdx','const exe=process.execPath')
+  .replace(/const proc=spawnManaged\(exe,args,.*$/m,'const proc=options.fixture')
+assert(source.includes('const proc=options.fixture'))
+const {connect}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'))
+for(const reply of [true,false]){
+  const fixture=Object.assign(new EventEmitter(),{
+    stdin:new PassThrough(),stdout:new PassThrough(),stderr:new PassThrough(),exitCode:0
+  })
+  const events=[]
+  const client=connect('codex',event=>events.push(event.method),{fixture})
+  try{
+    const result=client.rpc('last',{},2000)
+    fixture.emit('exit',0)
+    if(reply){
+      fixture.stdout.end(JSON.stringify({id:1,result:'final'}))
+      fixture.stdout.once('end',()=>fixture.emit('close',0))
+      assert.equal(await result,'final')
+    }else{
+      const keepAlive=setTimeout(()=>{},2200)
+      try{await assert.rejects(result,/程序已断开/)}finally{clearTimeout(keepAlive)}
+    }
+    assert.deepEqual(events,['disconnected'])
+  }finally{
+    await client.close()
+    fixture.stdout.destroy()
+    fixture.stderr.destroy()
+  }
+}
+console.log('RPC delayed final bytes and inherited descriptor timeout OK')
