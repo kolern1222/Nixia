@@ -1,4 +1,4 @@
-import {replaceCache} from './cache-file.mjs'
+import {createSessionScanner,day} from './session-scan.mjs'
 import {sharedCatalog,updateCatalog,catalogExpired} from './catalog.mjs'
 import {publishQuota,validLimits,panelVisible,destination} from './share.mjs'
 let preferences
@@ -11,7 +11,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import {DatabaseSync} from 'node:sqlite'
-import {formatTokens,listActiveSessionFiles,listArchivedSessionFiles} from './scripts/telemetry.mjs'
+import {formatTokens} from './scripts/telemetry.mjs'
 
 const home=os.homedir()
 const defaultCodexHome=path.join(home,'.codex')
@@ -23,206 +23,21 @@ const dshLedger=path.join(home,'.dsh','.dshw-usage.json')
 const agySummaryDb=path.join(home,'.gemini/antigravity/conversation_summaries.db')
 const dsUsageDb=path.join(path.dirname(destination),'deepseek-usage.sqlite')
 
-const states=new Map()
+const scanSessions=createSessionScanner(base,isDefaultCodexHome?scanCacheFile:null)
 const limits=new Quotas(undefined,{serialize:true,guardMemory:true,gapMs:1500})
 limits.hydrate()
-
-const readBuf=Buffer.allocUnsafe(64*1024)
-const eventNeedle=Buffer.from('"event_msg"')
-const lineBuf=Buffer.allocUnsafe(262144)
-const pad2=n=>n<10?'0'+n:''+n
-const day=ms=>{const d=new Date(ms);return `${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())}`}
-const ARCHIVED_SCAN_MS=300000
-let archivedFilesCache=[], lastArchivedScanAt=0
-let previousActivePaths=new Set(), archivedIdentities=new Set()
 
 // 冷启动保护：前 12 秒推迟后台重型 CLI 探测，避免与宿主启动叠加顶爆 8 GB 零 Swap 虚拟机。
 const bootAt=Date.now()
 const BOOT_GRACE_MS=12000
 let deferredAutoTimer=null
 let localQuota={}
-let cacheDirty=false
-const localZone=()=>Intl.DateTimeFormat().resolvedOptions().timeZone
-let scanZone=localZone()
 
 function statSig(file){
   try{
     const st=fs.statSync(file)
     return [st.dev,st.ino,st.size,st.mtimeMs,st.ctimeMs].join(":")
   }catch{return 'missing'}
-}
-
-// 磁盘扫描缓存：仅存储统计数值与官方额度字段，绝不落盘会话正文。
-function loadScanCache(){
-  if(!isDefaultCodexHome)return
-  try{
-    const st=fs.lstatSync(scanCacheFile)
-    if(!st.isFile() || st.uid!==process.getuid() || (st.mode&0o022) || st.size>=512*1024)return
-    const parsed=JSON.parse(fs.readFileSync(scanCacheFile,'utf8'))
-    if(!parsed || parsed.version!==2 || parsed.zone!==scanZone || !parsed.entries || typeof parsed.entries!=='object')return
-    for(const [filePath,entry] of Object.entries(parsed.entries)){
-      if(!entry || !Number.isFinite(entry.time) || (entry.stamp && !entry.quota) ||
-         ![entry.size,entry.offset,entry.total,entry.start,entry.delta].every(n=>Number.isSafeInteger(n)&&n>=0) ||
-         entry.offset>entry.size || !entry.daily || typeof entry.daily!=='object' || Array.isArray(entry.daily) ||
-         !Object.entries(entry.daily).every(([key,n])=>/^\d{4}-\d{2}-\d{2}$/.test(key)&&Number.isSafeInteger(n)&&n>=0))continue
-      states.set(filePath,{
-        identity:entry.identity,
-        offset:entry.offset,
-        size:entry.size,
-        time:entry.time,
-        total:entry.total,
-        daily:entry.daily,
-        start:Number(entry.start)||0,
-        done:Number(entry.done)||0,
-        delta:Number(entry.delta)||0,
-        working:!!entry.working,
-        aborted:!!entry.aborted,
-        begin:Number(entry.begin)||0,
-        stamp:Number(entry.stamp)||0,
-        quota:entry.quota && typeof entry.quota==='object'?entry.quota:undefined,
-        hit:typeof entry.hit==='number'?entry.hit:null,
-        ctx:typeof entry.ctx==='number'?entry.ctx:undefined
-      })
-    }
-  }catch{}
-}
-
-function saveScanCache(){
-  if(!isDefaultCodexHome || !cacheDirty)return
-  cacheDirty=false
-  const cutoffDay=day(Date.now()-130*86400000)
-  let bestQuotaKey='', bestQuotaStamp=-1
-  for(const [k,a] of states.entries()){
-    if(a.quota && (a.stamp||0)>bestQuotaStamp){bestQuotaStamp=a.stamp||0;bestQuotaKey=k}
-  }
-  const prefix='{"version":2,"zone":'+JSON.stringify(scanZone)+',"entries":{',suffix='}}'
-  let bytes=Buffer.byteLength(prefix+suffix)
-  const parts=[]
-  const keys=[...states.keys()].sort((a,b)=>states.get(b).time-states.get(a).time)
-  if(bestQuotaKey){
-    keys.splice(keys.indexOf(bestQuotaKey),1)
-    keys.unshift(bestQuotaKey)
-  }
-  for(const k of keys){
-    const a=states.get(k)
-    if(!Number.isFinite(a.size) || !Number.isFinite(a.time))continue
-    const prunedDaily={}
-    if(a.daily && typeof a.daily==='object'){
-      for(const [dk,dv] of Object.entries(a.daily)){
-        if(dk>=cutoffDay)prunedDaily[dk]=dv
-      }
-    }
-    const entry={
-      identity:a.identity,
-      offset:a.offset||0,
-      size:a.size,
-      time:a.time,
-      total:a.total||0,
-      daily:prunedDaily,
-      start:a.start||0,
-      done:a.done||0,
-      delta:a.delta||0,
-      working:!!a.working,
-      aborted:!!a.aborted,
-      begin:a.begin||0,
-      stamp:a.stamp||0,
-      ...(a.quota?{quota:a.quota}:{}),
-      ...(typeof a.hit==='number'?{hit:a.hit}:{}),
-      ...(typeof a.ctx==='number'?{ctx:a.ctx}:{})
-    }
-    const part=JSON.stringify(k)+':'+JSON.stringify(entry)
-    const cost=Buffer.byteLength(part)+(parts.length?1:0)
-    if(bytes+cost>=480*1024){
-      continue
-    }
-    parts.push(part)
-    bytes+=cost
-  }
-  const body=prefix+parts.join(',')+suffix
-  try{replaceCache(scanCacheFile,body)}catch{cacheDirty=true}
-
-}
-
-loadScanCache()
-
-function counter(value){
-  if(typeof value==='string' && value.trim())value=Number(value)
-  return Number.isSafeInteger(value) && value>=0?value:null
-}
-
-function processEventLine(raw,a,mtimeMs){
-  let row;try{row=JSON.parse(raw)}catch{return}
-  if(row.type!=='event_msg')return
-  const p=row.payload||{}, t=Date.parse(row.timestamp)||mtimeMs
-  if(p.type==='task_started'){a.start=a.total;a.working=true;a.begin=t}
-  if(p.type==='task_complete'||p.type==='turn_aborted'){
-    a.working=false;a.done=t;a.delta=Math.max(0,a.total-a.start);a.aborted=p.type==='turn_aborted'
-  }
-  if(p.type!=='token_count')return
-  const r=p.rate_limits
-  if((!r?.limit_id || r.limit_id==='codex') && (r?.primary||r?.secondary)){a.quota=r;a.stamp=t}
-  const u=p.info?.total_token_usage
-  if(u){
-    const count=counter(u.total_tokens) ?? 0
-    if(count>a.total){const key=day(t);a.daily[key]=(a.daily[key]||0)+count-a.total}
-    a.total=Math.max(count,a.total)
-    const input=counter(u.input_tokens),cached=counter(u.cached_input_tokens)
-    a.hit=input && cached!=null?Math.min(100,Math.round(100*cached/input)):null
-  }
-  const window=counter(p.info?.model_context_window)
-  const tokens=counter(p.info?.last_token_usage?.input_tokens)
-  if(window && tokens!=null)a.ctx=Math.min(100,Math.round(1000*tokens/window)/10)
-}
-
-// 64 KB 流式字节状态机：命中磁盘缓存且 size/mtime 未变时 0 字节读取。
-function ingest(f){
-  let a=states.get(f.path)
-  if(a?.identity!==f.identity)a=undefined
-  if(a && a.size===f.size && a.time===f.mtimeMs)return a
-  if(!a||a.size>f.size||(a.size===f.size&&a.time!==f.mtimeMs)){
-    a={identity:f.identity,offset:0,total:0,daily:{},start:0,done:0,delta:0,working:false}
-    states.set(f.path,a)
-    cacheDirty=true
-  }
-  if(a.size===f.size)return a
-  let fd
-  try{
-    fd=fs.openSync(f.path,'r')
-    let filePos=a.offset
-    let committedOffset=a.offset
-    let length=0
-    const consume=bytes=>{
-      if(bytes.includes(eventNeedle))processEventLine(bytes.toString('utf8'),a,f.mtimeMs)
-    }
-    while(filePos<f.size){
-      const toRead=Math.min(readBuf.length,f.size-filePos)
-      const n=fs.readSync(fd,readBuf,0,toRead,filePos)
-      if(n<=0)break
-      const chunk=readBuf.subarray(0,n)
-      let pos=0
-      while(pos<n){
-        const nl=chunk.indexOf(10,pos)
-        const end=nl<0?n:nl
-        const size=length+end-pos
-        if(size<=lineBuf.length){
-          if(length===0 && nl>=0)consume(chunk.subarray(pos,end))
-          else{
-            chunk.copy(lineBuf,length,pos,end)
-            if(nl>=0)consume(lineBuf.subarray(0,size))
-          }
-        }
-        if(nl<0){length=size;break}
-        length=0
-        pos=nl+1
-        committedOffset=filePos+pos
-      }
-      filePos+=n
-    }
-    a.offset=committedOffset
-    if(filePos>=f.size){a.size=f.size;a.time=f.mtimeMs}
-    cacheDirty=true
-  }finally{if(fd!==undefined)fs.closeSync(fd)}
-  return a
 }
 
 // 各外部数据源 mtime+size 记忆化，避免每轮无意义打开 SQLite 或重复 JSON.parse。
@@ -279,44 +94,9 @@ function cachedCatalog(){
 }
 
 function snap(){
-  const zone=localZone()
-  if(zone!==scanZone){
-    states.clear()
-    scanZone=zone
-    cacheDirty=true
-  }
   const now=Date.now(), todayKey=day(now)
-  const activeFiles=listActiveSessionFiles(base)
-  const activePaths=new Set(activeFiles.map(f=>f.path))
-  const restored=activeFiles.some(f=>!previousActivePaths.has(f.path) && archivedIdentities.has(f.identity))
-  let removed=false
-  for(const file of previousActivePaths){
-    if(!activePaths.has(file)){removed=true;break}
-  }
-  previousActivePaths=activePaths
-  if(removed || restored || lastArchivedScanAt===0 || now-lastArchivedScanAt>=ARCHIVED_SCAN_MS){
-    archivedFilesCache=listArchivedSessionFiles(base)
-    archivedIdentities=new Set(archivedFilesCache.map(f=>f.identity))
-    lastArchivedScanAt=now
-  }
-  const files=[...activeFiles,...archivedFilesCache].sort((a,b)=>b.mtimeMs-a.mtimeMs)
-  let active={},latest={},totals={},working=0
-  const keep=new Set(files.map(f=>f.path))
-  for(const k of states.keys()){
-    if(!keep.has(k)){states.delete(k);cacheDirty=true}
-  }
-  for(const f of files){
-    let a;try{a=ingest(f)}catch{continue}
-    if(activePaths.has(f.path)){
-      if(!active.time)active=a
-      if(a.working&&now-f.mtimeMs<120000)working++
-    }
-    if((a.stamp||0)>(latest.stamp||0)) latest=a
-    for(const [k,v] of Object.entries(a.daily))totals[k]=(totals[k]||0)+v
-  }
-  saveScanCache()
+  const {active,latest,working,history}=scanSessions(now)
   localQuota={stamp:latest.stamp,quota:latest.quota}
-  const history=Array.from({length:126},(_,i)=>{const date=new Date();date.setDate(date.getDate()-125+i);return totals[day(date)]||0})
   const accounts=limits.snapshot(latest,now)
   const {five,week}=accounts.codex
   const left=five.value,reset=five.reset,weekly=week.value,next=week.reset
