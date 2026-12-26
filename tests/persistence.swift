@@ -467,3 +467,13 @@ do {
     process.waitUntilExit()
     assert(events==["夜🌃","尾"])
 }
+
+do {
+    let file=directory.appendingPathComponent("preview-84.txt")
+    let content=Data("甲\r\n乙\n".utf8)
+    try content.write(to:file)
+    assert(WorkbenchController.loadPreviewLines(file,limit:content.count)==["甲","乙",""])
+    assert(WorkbenchController.loadPreviewLines(file,limit:content.count-1)==nil)
+    try Data([0,1]).write(to:file)
+    assert(WorkbenchController.loadPreviewLines(file,limit:10)==nil)
+}

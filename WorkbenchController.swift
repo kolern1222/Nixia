@@ -313,6 +313,12 @@ final class WorkbenchController:ObservableObject {
         teardownBrowser()
     }
 
+    static func loadPreviewLines(_ url:URL,limit:Int)->[String]? {
+        guard let data=BoundedFile.read(url,limit:limit),!data.contains(0),
+              let text=String(data:data,encoding:.utf8) else{return nil}
+        return text.replacingOccurrences(of:"\r\n",with:"\n").components(separatedBy:"\n")
+    }
+
     func openFile(_ url:URL,lineRange:ClosedRange<Int>?=nil){
         let resolved=url.standardizedFileURL.resolvingSymlinksInPath()
         let path=resolved.path
@@ -385,10 +391,7 @@ final class WorkbenchController:ObservableObject {
                 isOpen=true
                 let isMD=(ext == "md" || ext == "markdown") && lineRange == nil
                 DispatchQueue.global(qos:.userInitiated).async{ [weak self] in
-                    let parsed:[String]? = {
-                        guard let data=try? Data(contentsOf:resolved),!data.contains(0),let text=String(data:data,encoding:.utf8) else{return nil}
-                        return text.replacingOccurrences(of:"\r\n",with:"\n").components(separatedBy:"\n")
-                    }()
+                    let parsed=Self.loadPreviewLines(resolved,limit:previewCap)
                     DispatchQueue.main.async{
                         guard let self,self.previewLoadTicket==ticket else{return}
                         if let lines=parsed {
@@ -396,20 +399,20 @@ final class WorkbenchController:ObservableObject {
                             self.previewAsMarkdown=isMD
                         } else {
                             self.previewLines=[]
-                            self.previewError="该文件为二进制或非 UTF-8 编码，请点「外部打开」查看。"
+                            self.previewError="文件不可读、超过预览上限或不是 UTF-8 文本，请点「外部打开」查看。"
                         }
                     }
                 }
                 return
             }
-            guard let data=try? Data(contentsOf:resolved),!data.contains(0),let text=String(data:data,encoding:.utf8) else{
+            guard let lines=Self.loadPreviewLines(resolved,limit:previewCap) else{
                 previewLines=[]
-                previewError="该文件为二进制或非 UTF-8 编码，请点「外部打开」查看。"
+                previewError="文件不可读、超过预览上限或不是 UTF-8 文本，请点「外部打开」查看。"
                 tab = .preview
                 isOpen=true
                 return
             }
-            previewLines=text.replacingOccurrences(of:"\r\n",with:"\n").components(separatedBy:"\n")
+            previewLines=lines
             previewAsMarkdown=(ext == "md" || ext == "markdown") && lineRange == nil
         }
         tab = .preview
