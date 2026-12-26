@@ -25,6 +25,7 @@ struct UntrackedBackup:Codable,Equatable {
     }
     static func capture(_ paths:[String],root:URL)->[String:Self] {
         guard !paths.isEmpty else{return [:]}
+        let root=root.standardizedFileURL.resolvingSymlinksInPath()
         lock.lock();defer{lock.unlock()}
         let fm=FileManager.default,dir=folder
         var result=[String:Self]()
