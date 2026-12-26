@@ -7,7 +7,11 @@ const valid=(n,top)=>Number.isSafeInteger(n)&&n>=0&&n<=top
 export function validLimits(o){
   return valid(o?.codex,100)&&o.codex>=20&&valid(o.agy,100)&&valid(o.dsTokens,100000000)
 }
-let last=''
+let last
+function unchanged(file,prior){
+  const current=fs.lstatSync(file,{throwIfNoEntry:false})
+  return current && ['dev','ino','size','mtimeMs','ctimeMs'].every(k=>current[k]===prior[k])
+}
 export function publishQuota(accounts,limits,file=destination){
   if(!validLimits(limits))return
   const {codex,agy,dsTokens}=limits
@@ -26,10 +30,10 @@ export function publishQuota(accounts,limits,file=destination){
     }
   }
   const body=JSON.stringify(state)
-  if(last===body&&fs.existsSync(file))return
   try{
+    if(last?.body===body && last.file===file && unchanged(file,last.stat))return
     replaceCache(file,body)
-    last=body
+    last={file,body,stat:fs.lstatSync(file)}
   }catch{
     /* 共享额度缓存不可写时不影响主面板正常工作 */
   }
