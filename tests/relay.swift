@@ -1944,3 +1944,19 @@ do {
     assert(parse(" "+quote)==[.paragraph(text:" "+quote)])
     assert(parse("   ~~~swift\n内容\n    ~~~\n   ~~~")==[.codeBlock(language:"swift",code:"内容\n    ~~~")])
 }
+
+do {
+    let stream=MarkdownParser.Stream()
+    var source="# Summary\n---\n"
+    for n in 1...300 {
+        source+="\(n). 条目 \(n)\n"
+        let live=stream.blocks(source)
+        if n%25==0 {assert(live==MarkdownParser.blocks(source,useCache:false))}
+    }
+    for part in ["- a|b\n","---|","---\n","c|d","\n\n","## 新标题\n","- 修改"] {
+        source+=part
+        assert(stream.blocks(source)==MarkdownParser.blocks(source,useCache:false))
+    }
+    source="# 标题已变更\n- 修订"
+    assert(stream.blocks(source)==MarkdownParser.blocks(source,useCache:false))
+}

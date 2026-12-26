@@ -283,11 +283,13 @@ enum MarkdownParser {
             if let h=parseHeading(line) {
                 result.append(.heading(level:h.level,text:h.text))
                 i+=1
+                if i<lines.count {stableLine=i;stableCount=result.count}
                 continue
             }
             if isDividerLine(trimmed) {
                 result.append(.divider)
                 i+=1
+                if i<lines.count {stableLine=i;stableCount=result.count}
                 continue
             }
             if line.contains("|"),i+1<lines.count,isTableSeparator(lines[i+1]) {
@@ -316,6 +318,7 @@ enum MarkdownParser {
             if let item=parseListItem(line) {
                 result.append(.listItem(marker:item.marker,indent:item.indent,text:item.text))
                 i+=1
+                if i<lines.count,!line.contains("|") {stableLine=i;stableCount=result.count}
                 continue
             }
             var para=[line]
