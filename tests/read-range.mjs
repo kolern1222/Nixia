@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import assert from 'node:assert/strict'
+import {runBatchReadFiles} from '../agent-host.mjs'
 import {readJailedFile} from '../connections.mjs'
 
 const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'nx-range-')))
@@ -29,4 +30,13 @@ try {
   assert.equal(part.content,'\n')
   assert.equal(part.totalLines,bytes+1)
   console.log('Dense newline ranged read, heap delta bytes',growth)
+  const first=performance.now()
+  const batch=runBatchReadFiles(root,[{path:'lines.txt',start_line:5,max_lines:bytes}],true,false)
+  const elapsed=performance.now()-first
+  const kept=batch.files[0]
+  assert.equal(kept.batchTruncated,true)
+  assert.equal(kept.nextLine,kept.endLine+1)
+  assert.equal(kept.content.split('\n').length-1,kept.endLine-4)
+  assert(JSON.stringify(kept).length<=20000)
+  console.log('Dense batch prefix, ending line',kept.endLine,'ms',Math.round(elapsed))
 } finally {fs.rmSync(root,{recursive:true,force:true})}

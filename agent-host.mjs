@@ -236,7 +236,7 @@ export function runBatchReadFiles(base,items,readJailed,vmRelaxed){
     const r=readJailedFile(base,item.path,item.start_line,item.max_lines,readJailed,maxFull,vmRelaxed)
     if(r.error){files.push({path:item.path,error:r.error});continue}
     const entry=r.truncated?{...r,nextLine:r.endLine+1}:{...r}
-    const fullJsonLen=JSON.stringify(entry).length
+    const fullJsonLen=r.content.length>remainJson?Infinity:JSON.stringify(entry).length
     if(fullJsonLen<=remainJson){
       remainJson-=fullJsonLen
       files.push(entry)
@@ -247,10 +247,12 @@ export function runBatchReadFiles(base,items,readJailed,vmRelaxed){
       continue
     }
     const startLine=Number.isInteger(r.startLine)&&r.startLine>0?r.startLine:1
-    const allLines=r.content.split('\n')
+    // JSON escapes can only increase length. A cut through the last line
+    // cannot fit as a whole line because the prefix already fills the budget.
+    const allLines=r.content.slice(0,remainJson).split('\n')
     const makeClipped=(lineCount,singleLineLen=null)=>{
       const kept=singleLineLen!=null
-        ? [allLines[0].slice(0,singleLineLen)]
+        ? [textPrefix(allLines[0],singleLineLen)]
         : allLines.slice(0,lineCount)
       const endLine=kept.length>0?(startLine+kept.length-1):Math.max(0,startLine-1)
       const singleLineClipped=singleLineLen!=null && singleLineLen<allLines[0].length
