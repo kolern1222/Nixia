@@ -533,16 +533,7 @@ final class Ledger {
             do {
                 let idStr=jobId.uuidString
                 let transient=unsafeBitCast(-1,to:sqlite3_destructor_type.self)
-                var updStmt:OpaquePointer?
-                guard sqlite3_prepare_v2(db,"UPDATE job SET updated=max(updated,?) WHERE id=?",-1,&updStmt,nil)==SQLITE_OK else{throw Fault.database}
-                defer{sqlite3_finalize(updStmt)}
-                guard sqlite3_bind_double(updStmt,1,updated.timeIntervalSince1970)==SQLITE_OK,
-                      sqlite3_bind_text(updStmt,2,idStr,-1,transient)==SQLITE_OK,
-                      sqlite3_step(updStmt)==SQLITE_DONE else{throw Fault.database}
-                if sqlite3_changes(db)==0 {
-                    guard sqlite3_exec(db,"COMMIT",nil,nil,nil)==SQLITE_OK else{throw Fault.database}
-                    return
-                }
+                var changed=false
                 // Checkpoints may update existing steps only. A delayed streaming
                 // write must never recreate a removed step or reopen a finished one.
                 var patch:OpaquePointer?
@@ -561,6 +552,16 @@ final class Ledger {
                           sqlite3_bind_int64(patch,4,Int64(item.ord))==SQLITE_OK,
                           sqlite3_bind_int(patch,5,item.step.status == .running ? 1:0)==SQLITE_OK,
                           sqlite3_step(patch)==SQLITE_DONE else{throw Fault.database}
+                    if sqlite3_changes(db)>0 {changed=true}
+                }
+                if changed {
+                    var updStmt:OpaquePointer?
+                    guard sqlite3_prepare_v2(db,"UPDATE job SET updated=max(updated,?) WHERE id=?",-1,&updStmt,nil)==SQLITE_OK else{throw Fault.database}
+                    defer{sqlite3_finalize(updStmt)}
+                    guard sqlite3_bind_double(updStmt,1,updated.timeIntervalSince1970)==SQLITE_OK,
+                          sqlite3_bind_text(updStmt,2,idStr,-1,transient)==SQLITE_OK,
+                          sqlite3_step(updStmt)==SQLITE_DONE else{throw Fault.database}
+                    guard sqlite3_changes(db)>0 else{throw Fault.invalidRecord}
                 }
                 guard sqlite3_exec(db,"COMMIT",nil,nil,nil)==SQLITE_OK else{throw Fault.database}
             } catch {

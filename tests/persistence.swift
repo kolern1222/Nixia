@@ -91,7 +91,10 @@ for queued494 in [false,true] {
     var late494=result494
     late494.status = .running
     late494.output="stale"
+    let orderBefore494=try owner494.store!.read().map{$0.id}
     try owner494.store!.writeSteps([(0,late494),(1,RelayStep(plan:late494.plan))],jobId:id494,updated:Date())
+    let orderAfter494=try owner494.store!.read().map{$0.id}
+    assert(orderBefore494==orderAfter494)
     let saved494=try owner494.store!.read().first{$0.id==id494}!
     assert(saved494.steps==[result494] && saved494.queuedAt==nil)
 }

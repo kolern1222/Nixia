@@ -37,3 +37,6 @@ Coordinator+Runner 原 1681 行并置提交准备、进程调度、队列和导�
 
 ## 13 · 分离 Markdown 解析、SwiftUI 展示与命令执行
 原 MarkdownView 超 1100 行，夹杂解析器、命令运行和 UI 生命周期。分别移入 MarkdownParser.swift、ShellSnippetRunner.swift，保留表格与代码展示组件在原文件。按完整源码区间重新拼接验证字节一致，不改访问级别或执行行为。release 和 shell 语法检查通过。自动审批拒绝额外安装 tree-sitter 和 tree-sitter-swift，已跳过，未新增依赖。Swift 编译需 macOS。
+
+## 14 · 拒绝过期步骤检查点时保持任务排序不变
+报告外缺陷。旧 writeSteps 在确认步骤匹配前更新 job.updated，迟到事件即使正文被拒仍将历史任务顶到列表首位。现仅在至少一个步骤命中后更新排序列，同一事务核对任务存在。Python sqlite3 直接读取 Swift SQL 对照模拟完成任务、运行任务，增加 Swift 列表顺序回归。未改 payload 时间字段与数据结构。
