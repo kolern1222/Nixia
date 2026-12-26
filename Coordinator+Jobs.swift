@@ -252,7 +252,7 @@ extension Coordinator {
             do{
                 try checkpointQueue.sync{try store.write(latest,changedSteps:ids)}
                 unsavedResults.removeValue(forKey:id)
-                lastWrite=Date()
+                checkpointTickets[id]=nil
             }catch{continue}
         }
         if unsavedResults.isEmpty {banner="结果已保存，未重新发送任务。"}
@@ -272,7 +272,8 @@ extension Coordinator {
             jobs.insert(value,at:0)
             if job.id==value.id {job=value}
             if !fault.isEmpty {fault=""}
-            lastWrite=Date()
+            checkpointTickets[value.id]=nil
+            if job.id==value.id && banner==Self.checkpointWarning {banner=""}
             return true
         }catch{
             if finishing,let changedSteps {unsavedResults[value.id,default:[]].formUnion(changedSteps)}
@@ -280,19 +281,29 @@ extension Coordinator {
             return false
         }
     }
+    private static var checkpointWarning:String {"最近一次自动保存失败，请保留窗口并检查磁盘。"}
+    private func enqueueCheckpoint(_ id:UUID,write:@escaping () throws -> Void){
+        let ticket=UUID()
+        checkpointTickets[id]=ticket
+        checkpointQueue.async{ [weak self] in
+            let succeeded:Bool
+            do{try write();succeeded=true}catch{succeeded=false}
+            DispatchQueue.main.async{ [weak self] in
+                guard let self,self.checkpointTickets[id]==ticket else{return}
+                self.checkpointTickets[id]=nil
+                guard self.job.id==id,self.fault.isEmpty else{return}
+                if !succeeded {self.banner=Self.checkpointWarning}
+                else if self.banner==Self.checkpointWarning {self.banner=""}
+            }
+        }
+    }
     func scheduleMetaCheckpoint(_ snapshot:Job){
         guard let store,!failure else{return}
-        lastWrite=Date()
-        checkpointQueue.async{
-            try? store.writeJobMeta(snapshot)
-        }
+        enqueueCheckpoint(snapshot.id){try store.writeJobMeta(snapshot)}
     }
     func scheduleStepCheckpoint(_ items:[(ord:Int,step:RelayStep)],jobId:UUID,updated:Date){
         guard let store,!failure,!items.isEmpty else{return}
-        lastWrite=Date()
-        checkpointQueue.async{
-            try? store.writeSteps(items,jobId:jobId,updated:updated)
-        }
+        enqueueCheckpoint(jobId){try store.writeSteps(items,jobId:jobId,updated:updated)}
     }
     func save(){
         guard !busy,draft.valid,!job.finished else{return}

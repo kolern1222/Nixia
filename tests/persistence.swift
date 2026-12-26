@@ -487,3 +487,21 @@ do {
     RunLoop.current.run(until:Date().addingTimeInterval(0.1))
     assert(controller.gitRoot==nil && controller.selectedDiffPath==nil)
 }
+
+do {
+    let root=directory.appendingPathComponent("failed-autosave")
+    let owner=Coordinator(folder:root)
+    owner.newDraft(text:"fixture",via:.deepseek)
+    assert(owner.persist(owner.job))
+    let file=root.appendingPathComponent("tasks.sqlite").path
+    rawSQL(file){h in
+        assert(sqlite3_exec(h,"CREATE TRIGGER fail87 BEFORE UPDATE ON job BEGIN SELECT RAISE(ABORT,'fail'); END",nil,nil,nil)==SQLITE_OK)
+    }
+    owner.scheduleMetaCheckpoint(owner.job)
+    waitForTask{owner.checkpointTickets.isEmpty}
+    assert(owner.banner.contains("自动保存失败") && owner.fault.isEmpty)
+    rawSQL(file){h in assert(sqlite3_exec(h,"DROP TRIGGER fail87",nil,nil,nil)==SQLITE_OK)}
+    owner.scheduleMetaCheckpoint(owner.job)
+    waitForTask{owner.checkpointTickets.isEmpty}
+    assert(owner.banner.isEmpty)
+}

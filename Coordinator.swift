@@ -371,7 +371,7 @@ final class Coordinator:ObservableObject {
     }
     var store:Ledger?
     let checkpointQueue=DispatchQueue(label:"nixia.ledger.checkpoint",qos:.utility)
-    var lastWrite=Date.distantPast
+    var checkpointTickets:[UUID:UUID]=[:]
     var scanning=false
     var failure=false
     struct WorkspaceScanCache {
