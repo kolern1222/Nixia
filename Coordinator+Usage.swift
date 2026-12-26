@@ -254,7 +254,7 @@ extension Coordinator {
         do {try input.fileHandleForWriting.write(contentsOf:JSONEncoder().encode(request))}
         catch {if process.isRunning {process.terminate()}}
         try? input.fileHandleForWriting.close()
-        let data=output.fileHandleForReading.readDataToEndOfFile()
+        let data=ProcessOutput.drain(process,streams:[(output.fileHandleForReading,Int.max)])[0].data
         process.waitUntilExit()
         return data
     }

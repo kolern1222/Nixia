@@ -383,7 +383,7 @@ class Pet:NSObject,NSApplicationDelegate,NSWindowDelegate {
         m.record(recommend ? "已请求 DeepSeek 推荐":"已发送给 "+channel.title)
         DispatchQueue.global(qos:.utility).async{
             try? stream.fileHandleForWriting.write(contentsOf:payload);try? stream.fileHandleForWriting.close()
-            let result=out.fileHandleForReading.readDataToEndOfFile()
+            let result=ProcessOutput.drain(p,streams:[(out.fileHandleForReading,Int.max)])[0].data
             p.waitUntilExit()
             DispatchQueue.main.async{
                 guard self.query===p else{return}

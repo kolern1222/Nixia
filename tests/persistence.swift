@@ -397,3 +397,16 @@ do {
     process.waitUntilExit()
     assert(part.data==Data("123".utf8) && part.truncated)
 }
+
+do {
+    let child=Process(),input=Pipe(),output=Pipe()
+    child.executableURL=URL(fileURLWithPath:"/bin/sh")
+    child.arguments=["-c","cat >/dev/null; sleep 5 & printf complete"]
+    child.standardInput=input
+    child.standardOutput=output
+    let request=HostRequest(dsTokens:"0",codexFloor:"0",action:"compact",kind:"deepseek",model:"",reviewer:"",effort:"off",text:"fixture")
+    try child.run()
+    let start=Date()
+    let result=Coordinator.readAuxiliaryResponse(child,input:input,output:output,request:request,timeout:2)
+    assert(result==Data("complete".utf8) && !child.isRunning && Date().timeIntervalSince(start)<4)
+}
