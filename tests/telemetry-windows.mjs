@@ -1,0 +1,26 @@
+import assert from 'node:assert/strict'
+import {execFileSync} from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+const home=fs.mkdtempSync(path.join(os.tmpdir(),'nx-daily-'))
+try {
+  const dir=path.join(home,'sessions')
+  fs.mkdirSync(dir)
+  const now=new Date()
+  for(const [age,total] of [[0,4],[10,6],[20,8],[35,100]]){
+    const day=new Date(now)
+    day.setDate(day.getDate()-age)
+    day.setHours(12,0,0,0)
+    const payload={type:'token_count',info:{total_token_usage:{input_tokens:total,total_tokens:total}}}
+    fs.writeFileSync(path.join(dir,age+'.jsonl'),JSON.stringify({type:'event_msg',payload,timestamp:day.toISOString()})+'\n')
+  }
+  const show=(file,days)=>JSON.parse(execFileSync(process.execPath,[file,'daily','--codex-home',home,'--days',String(days)],{env:{HOME:home},encoding:'utf8'}))
+  for(const count of [7,14,30,126]){
+    const daily=show('scripts/telemetry.mjs',count)
+    assert.equal(daily.series.length,count)
+    assert.equal(daily.summary7d.total,4)
+    assert.equal(daily.summary14d.total,10)
+    assert.equal(daily.summary30d.total,18)
+  }
+}finally{fs.rmSync(home,{recursive:true,force:true})}

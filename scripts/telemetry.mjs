@@ -411,8 +411,9 @@ export function getDailyTokens(options = {}) {
   const series = [];
   const today = new Date(nowMs);
   today.setHours(12, 0, 0, 0);
-  for (let i = days - 1; i >= 0; i--) {
-    const d = new Date(today.getTime() - i * 86400000);
+  for (let i = Math.max(days,30) - 1; i >= 0; i--) {
+    const d = new Date(today);
+    d.setDate(today.getDate()-i);
     const key = toLocalDateKey(d.getTime());
     const row = aggregated.get(key) || {
       date: key,
@@ -451,7 +452,7 @@ export function getDailyTokens(options = {}) {
     summary7d: sumWindow(7),
     summary14d: sumWindow(14),
     summary30d: sumWindow(30),
-    series
+    series: series.slice(-days)
   };
 }
 
