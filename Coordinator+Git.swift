@@ -851,16 +851,37 @@ extension Coordinator {
             completion(filterWorkspaceEntries(cache.entries,filter:filter),cache.truncated)
             return
         }
-        let ticket=UUID()
+        requestWorkspaceScan(ws,force:forceRefresh){[weak self] entries,truncated in
+            completion(self?.filterWorkspaceEntries(entries,filter:filter) ?? [],truncated)
+        }
+    }
+
+    private func requestWorkspaceScan(_ root:String,force:Bool=false,callback:(([WorkspaceFileEntry],Bool)->Void)?=nil){
         let relaxed=vmRelaxedMode
-        workspaceScanTicket=ticket
-        DispatchQueue.global(qos:.userInitiated).async{
-            let scanned=Self.scanWorkspaceEntries(rootPath:ws,vmRelaxed:relaxed)
+        if !force,let pending=workspaceScan,pending.root==root,pending.relaxed==relaxed {
+            if let callback {pending.callbacks.append(callback)}
+            return
+        }
+        let pending=WorkspaceScan(root:root,relaxed:relaxed)
+        if let callback {pending.callbacks.append(callback)}
+        workspaceScan=pending
+        DispatchQueue.global(qos:.userInitiated).async {
+            let scanned=Self.scanWorkspaceEntries(rootPath:root,vmRelaxed:relaxed)
             DispatchQueue.main.async{[weak self] in
-                guard let self,self.workspaceScanTicket==ticket else{return}
-                self.workspaceCache=WorkspaceScanCache(root:ws,builtAt:Date(),entries:scanned.entries,truncated:scanned.truncated)
+                let callbacks=pending.callbacks
+                pending.callbacks=[]
+                guard let self,self.workspaceScan === pending else{
+                    for callback in callbacks {callback([],false)}
+                    return
+                }
+                self.workspaceScan=nil
+                guard self.effectiveWorkspacePath==root,self.vmRelaxedMode==relaxed else{
+                    for callback in callbacks {callback([],false)}
+                    return
+                }
+                self.workspaceCache=WorkspaceScanCache(root:root,builtAt:Date(),entries:scanned.entries,truncated:scanned.truncated)
                 self.workspaceCacheVersion &+= 1
-                completion(self.filterWorkspaceEntries(scanned.entries,filter:filter),scanned.truncated)
+                for callback in callbacks {callback(scanned.entries,scanned.truncated)}
             }
         }
     }
@@ -869,20 +890,7 @@ extension Coordinator {
         guard limit>0,let ws=effectiveWorkspacePath,!ws.isEmpty else{return []}
         let q=query.trimmingCharacters(in:.whitespacesAndNewlines).lowercased()
         guard let cache=workspaceCache,cache.root==ws,Date().timeIntervalSince(cache.builtAt)<30 else{
-            if quickScanInFlightRoot != ws {
-                quickScanInFlightRoot=ws
-                let relaxed=vmRelaxedMode
-                DispatchQueue.global(qos:.userInitiated).async{
-                    let scanned=Self.scanWorkspaceEntries(rootPath:ws,vmRelaxed:relaxed)
-                    DispatchQueue.main.async{[weak self] in
-                        guard let self else{return}
-                        if self.quickScanInFlightRoot==ws {self.quickScanInFlightRoot=nil}
-                        guard self.effectiveWorkspacePath==ws else{return}
-                        self.workspaceCache=WorkspaceScanCache(root:ws,builtAt:Date(),entries:scanned.entries,truncated:scanned.truncated)
-                        self.workspaceCacheVersion &+= 1
-                    }
-                }
-            }
+            requestWorkspaceScan(ws)
             return []
         }
         if q.isEmpty {return Array(cache.entries.prefix(limit))}

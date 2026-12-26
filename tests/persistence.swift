@@ -314,3 +314,23 @@ do {
     assert(matches.count==6 && matches.first?.rel=="z/Main.swift")
     assert(search.quickSearchFiles("",limit:-1).isEmpty)
 }
+
+do {
+    let scanner=Coordinator(folder:directory.appendingPathComponent("nightScan"))
+    scanner.newDraft(text:"scan",via:.deepseek)
+    scanner.bindWorkspace(v496Repo)
+    scanner.setWorkspaceMode("turbo")
+    scanner.trimTransientMemory()
+    let previousVersion=scanner.workspaceCacheVersion
+    var callbacks=0
+    scanner.loadWorkspaceFilesAsync{_,_ in callbacks+=1}
+    let pending=scanner.workspaceScan
+    scanner.loadWorkspaceFilesAsync(filter:"main"){_,_ in callbacks+=1}
+    assert(pending != nil && scanner.workspaceScan === pending)
+    waitForTask{callbacks==2}
+    assert(scanner.workspaceCacheVersion==previousVersion+1)
+    scanner.loadWorkspaceFilesAsync(forceRefresh:true){urls,_ in assert(urls.isEmpty);callbacks+=1}
+    scanner.trimTransientMemory()
+    waitForTask{callbacks==3}
+    assert(scanner.workspaceCache==nil)
+}

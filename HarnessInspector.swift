@@ -234,10 +234,14 @@ struct WorkspacePanel:View {
     @State private var truncated=false
     @State private var lastValidPath:String?
 
+    @State private var fileRequest=UUID()
     private func reloadFiles(force:Bool=false){
+        let request=UUID()
+        fileRequest=request
         guard desk.effectiveWorkspacePath != nil else{files=[];loading=false;truncated=false;return}
         loading=true
         desk.loadWorkspaceFilesAsync(filter:filter,forceRefresh:force){list,wasTruncated in
+            guard fileRequest==request else{return}
             files=list
             truncated=wasTruncated
             loading=false

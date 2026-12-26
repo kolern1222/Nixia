@@ -380,9 +380,16 @@ final class Coordinator:ObservableObject {
         let entries:[WorkspaceFileEntry]
         let truncated:Bool
     }
-    var workspaceCache:WorkspaceScanCache?
-    var workspaceScanTicket:UUID?
-    var quickScanInFlightRoot:String?
+    final class WorkspaceScan {
+        let root:String
+        let relaxed:Bool
+        var callbacks:[([WorkspaceFileEntry],Bool)->Void]=[]
+        init(root:String,relaxed:Bool){self.root=root;self.relaxed=relaxed}
+    }
+    var workspaceScan:WorkspaceScan?
+    var workspaceCache:WorkspaceScanCache? {
+        didSet {if workspaceCache==nil {workspaceScan=nil}}
+    }
     @Published var workspaceCacheVersion:Int=0
     var stepStartedAt:[UUID:Date]=[:]
 

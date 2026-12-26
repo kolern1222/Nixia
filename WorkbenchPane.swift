@@ -401,13 +401,17 @@ struct WorkbenchPane:View {
             }.padding(12)
         }
         .task(id:desk.effectiveWorkspacePath){
+            let request=UUID()
+            quickFileRequest=request
             guard desk.effectiveWorkspacePath != nil else{quickFiles=[];return}
             desk.loadWorkspaceFilesAsync{urls,_ in
+                guard quickFileRequest==request else{return}
                 quickFiles=Array(urls.prefix(30))
             }
         }
     }
 
+    @State private var quickFileRequest=UUID()
     private var browserBody:some View {
         VStack(spacing:0){
             HStack(spacing:4){
