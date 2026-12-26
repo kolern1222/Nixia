@@ -226,6 +226,37 @@ export function serializeToolResult(toolResult,cap=24000){
   return JSON.stringify(wrap)
 }
 
+const parseToolArgs = raw => {
+  if (raw == null || raw === '') return {ok:true,args:{}}
+  try {
+    const parsed = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return {ok:false,error:'工具参数必须是合法 JSON 对象，未执行该工具，请修正后重试。'}
+    }
+    return {ok:true,args:parsed}
+  } catch {
+    return {ok:false,error:'工具参数 JSON 解析失败，未执行该工具，请修正为合法 JSON 对象后重试。'}
+  }
+}
+
+const readOnlySet = new Set(['list_dir','read_file','read_files','search_files'])
+async function toolReply(tc,options){
+  options.signal?.throwIfAborted()
+  const parsed=parseToolArgs(tc.function.arguments)
+  let result
+  if(!parsed.ok)result={error:parsed.error}
+  else{
+    try{
+      result=await options.onToolCall(tc.function.name,parsed.args)
+    }catch(error){
+      if(options.signal?.aborted || error?.name==='AbortError')throw error
+      result={error:'本地工具执行异常：'+textPrefix(String(error?.message||error||'未知错误'),160)}
+    }
+  }
+  options.signal?.throwIfAborted()
+  return {role:'tool',tool_call_id:tc.id,content:serializeToolResult(result,24000)}
+}
+
 function matchToolCalls(calls,round){
   const reserved=new Set(calls.map(call=>call?.id))
   const seen=new Set()
@@ -442,60 +473,17 @@ export async function deepSeek(question, effort, history=[], recommend=false, la
       }
       if (hasTools && !forceFinal && r.toolCalls.length > 0 && round < maxRounds - 1) {
         const batch = matchToolCalls(r.toolCalls.slice(0,8),round)
+        if(batch.some(tc=>typeof tc.function?.name!=='string'||!tc.function.name.trim())){
+          return {error:'工具调用信息不完整，未执行本批工具。'}
+        }
         const assistantMsg = {role:'assistant',content:r.full||'',tool_calls:batch}
         if (r.reasoning) assistantMsg.reasoning_content = r.reasoning
         messages.push(assistantMsg)
         usedTools = true
-        const parseToolArgs = raw => {
-          if (raw == null || raw === '') return {ok:true,args:{}}
-          try {
-            const parsed = JSON.parse(raw)
-            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-              return {ok:false,error:'工具参数必须是合法 JSON 对象，未执行该工具，请修正后重试。'}
-            }
-            return {ok:true,args:parsed}
-          } catch {
-            return {ok:false,error:'工具参数 JSON 解析失败，未执行该工具，请修正为合法 JSON 对象后重试。'}
-          }
-        }
-        const readOnlySet = new Set(['list_dir','read_file','read_files','search_files'])
-        const allReadOnly = batch.length > 1 && batch.every(tc => readOnlySet.has(tc.function.name))
-        if (allReadOnly) {
-          const results = await Promise.all(batch.map(async tc => {
-            const parsed = parseToolArgs(tc.function.arguments)
-            if (!parsed.ok) {
-              return {role:'tool',tool_call_id:tc.id,content:JSON.stringify({error:parsed.error})}
-            }
-            options.signal?.throwIfAborted()
-            let toolResult
-            try {
-              toolResult = await options.onToolCall(tc.function.name, parsed.args)
-            } catch (toolErr) {
-              if (options.signal?.aborted || toolErr?.name === 'AbortError') throw toolErr
-              toolResult = {error:'本地工具执行异常：'+String(toolErr?.message || toolErr || '未知错误').slice(0,160)}
-            }
-            options.signal?.throwIfAborted()
-            return {role:'tool',tool_call_id:tc.id,content:serializeToolResult(toolResult,24000)}
-          }))
-          messages.push(...results)
-        } else {
-          for (const tc of batch) {
-            const parsed = parseToolArgs(tc.function.arguments)
-            if (!parsed.ok) {
-              messages.push({role:'tool',tool_call_id:tc.id,content:JSON.stringify({error:parsed.error})})
-              continue
-            }
-            options.signal?.throwIfAborted()
-            let toolResult
-            try {
-              toolResult = await options.onToolCall(tc.function.name, parsed.args)
-            } catch (toolErr) {
-              if (options.signal?.aborted || toolErr?.name === 'AbortError') throw toolErr
-              toolResult = {error:'本地工具执行异常：'+String(toolErr?.message || toolErr || '未知错误').slice(0,160)}
-            }
-            options.signal?.throwIfAborted()
-            messages.push({role:'tool',tool_call_id:tc.id,content:serializeToolResult(toolResult,24000)})
-          }
+        if(batch.length>1 && batch.every(tc=>readOnlySet.has(tc.function.name))){
+          messages.push(...await Promise.all(batch.map(tc=>toolReply(tc,options))))
+        }else{
+          for(const tc of batch)messages.push(await toolReply(tc,options))
         }
         continue
       }

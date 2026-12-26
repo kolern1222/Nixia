@@ -28,3 +28,17 @@ try{
     assert.deepEqual(results.map(m=>JSON.parse(m.content).i),[0,1,2,3,4])
   }
 }finally{global.fetch=original}
+
+try {
+  let executed=0
+  global.fetch=async()=>Response.json({choices:[{finish_reason:'tool_calls',message:{tool_calls:[
+    {id:'one',type:'function',function:{name:'run_command',arguments:'{}'}},
+    {id:'two',type:'function'}
+  ]}}]})
+  const result=await deepSeek('malformed','off',[],false,'relay',0,undefined,undefined,{
+    tools:[{type:'function',function:{name:'run_command'}}],
+    onToolCall:async()=>{executed++;return {}}
+  })
+  assert.equal(executed,0)
+  assert.match(result.error,/工具调用信息不完整/)
+} finally {global.fetch=original}
