@@ -428,6 +428,24 @@ extension Coordinator {
         }
     }
 
+    private func checkpointIfDue(_ jobId:UUID,current:Job?=nil){
+        let now=Date()
+        guard now.timeIntervalSince(jobLastWrite[jobId] ?? .distantPast)>3.0,
+              let source=current ?? (job.id==jobId ? job:jobs.first(where:{$0.id==jobId})) else{return}
+        // Avoid mutating source.steps, which would copy the entire conversation.
+        var items:[(ord:Int,step:RelayStep)]=[]
+        for idx in source.steps.indices {
+            let id=source.steps[idx].id
+            guard runningJobIds[id]==jobId else{continue}
+            var step=source.steps[idx]
+            syncLiveBuffer(id,into:&step)
+            items.append((ord:idx,step:step))
+        }
+        guard !items.isEmpty else{return}
+        jobLastWrite[jobId]=now
+        scheduleStepCheckpoint(items,jobId:jobId,updated:now)
+    }
+
     private func receiveStepBatch(_ stepId:UUID,_ snap:(phase:String?,textDelta:String,stageDeltas:[(String,String)],fileReads:[String],toolEvents:[ToolTrace])){
         guard let jobId=runningJobIds[stepId] else{return}
         var nextPhase=snap.phase
@@ -489,17 +507,7 @@ extension Coordinator {
             }
             onProgress(jobPhases[jobId] ?? phase,buf.text,liveStages)
         }
-        if (metaChanged || textDirty) && Date().timeIntervalSince(jobLastWrite[jobId] ?? .distantPast)>3.0 {
-            jobLastWrite[jobId]=Date()
-            if var snapshot=(job.id == jobId ? job : jobs.first(where:{$0.id==jobId})) {
-                var activeItems:[(ord:Int,step:RelayStep)]=[]
-                for idx in snapshot.steps.indices where runningJobIds[snapshot.steps[idx].id] == jobId {
-                    syncLiveBuffer(snapshot.steps[idx].id,into:&snapshot.steps[idx])
-                    activeItems.append((ord:idx,step:snapshot.steps[idx]))
-                }
-                scheduleStepCheckpoint(activeItems,jobId:jobId,updated:Date())
-            }
-        }
+        if metaChanged || textDirty {checkpointIfDue(jobId)}
     }
 
     private func receiveStep(_ stepId:UUID,_ event:HostEvent){
@@ -640,16 +648,7 @@ extension Coordinator {
             }
             return
         }
-        if Date().timeIntervalSince(jobLastWrite[jobId] ?? .distantPast)>3.0 {
-            jobLastWrite[jobId]=Date()
-            var snapshot=updatedJob
-            var activeItems:[(ord:Int,step:RelayStep)]=[]
-            for idx in snapshot.steps.indices where runningJobIds[snapshot.steps[idx].id] == jobId {
-                syncLiveBuffer(snapshot.steps[idx].id,into:&snapshot.steps[idx])
-                activeItems.append((ord:idx,step:snapshot.steps[idx]))
-            }
-            scheduleStepCheckpoint(activeItems,jobId:jobId,updated:Date())
-        }
+        checkpointIfDue(jobId,current:updatedJob)
     }
 
     private func completeStep(_ stepId:UUID,status:Outcome,message:String){
