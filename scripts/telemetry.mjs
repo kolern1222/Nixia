@@ -56,7 +56,7 @@ function walkJsonlFiles(dirPath, out = []) {
     } else if (ent.isFile() && ent.name.toLowerCase().endsWith('.jsonl')) {
       try {
         const st = fs.statSync(full);
-        out.push({ path: full, size: st.size, mtimeMs: Math.round(st.mtimeMs) });
+        out.push({ path: full, identity: String(st.dev) + ":" + st.ino, size: st.size, mtimeMs: Math.round(st.mtimeMs) });
       } catch {}
     }
   }
@@ -371,13 +371,13 @@ export function getDailyTokens(options = {}) {
   for (const fi of files) {
     const cached = validCache[fi.path];
     let dailyMap;
-    if (cached && cached.size === fi.size && cached.mtimeMs === fi.mtimeMs && cached.daily) {
+    if (cached && cached.identity === fi.identity && cached.size === fi.size && cached.mtimeMs === fi.mtimeMs && cached.daily) {
       dailyMap = cached.daily;
       nextEntries[fi.path] = cached;
     } else {
       const parsed = parseRolloutFile(fi, nowMs);
       dailyMap = parsed.daily;
-      nextEntries[fi.path] = { size: fi.size, mtimeMs: fi.mtimeMs, daily: dailyMap };
+      nextEntries[fi.path] = { identity: fi.identity, size: fi.size, mtimeMs: fi.mtimeMs, daily: dailyMap };
       cacheDirty = true;
     }
 

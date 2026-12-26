@@ -26,6 +26,16 @@ try{
   assert.equal(next.ctx,70)
   assert.equal(next.history.at(-1),90)
   fs.writeFileSync(recent,line(15,9))
+  const stamp=Math.floor(Date.now()/1000)
+  fs.utimesSync(recent,stamp,stamp)
   assert.equal(snap().history.at(-1),25)
+  const replacement=recent+'.new'
+  fs.writeFileSync(replacement,line(65,8))
+  fs.utimesSync(replacement,stamp,stamp)
+  fs.renameSync(replacement,recent)
+  assert.equal(snap().history.at(-1),75)
+  fs.writeFileSync(replacement,line(12,7)+line(30,6))
+  fs.renameSync(replacement,recent)
+  assert.equal(snap().history.at(-1),40)
   console.log('Monitor partial JSONL, append, restart and shrink OK')
 }finally{fs.rmSync(home,{recursive:true,force:true})}

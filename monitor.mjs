@@ -60,6 +60,7 @@ function loadScanCache(){
     for(const [filePath,entry] of Object.entries(parsed.entries)){
       if(!entry || typeof entry!=='object' || !Number.isFinite(entry.size) || !Number.isFinite(entry.time))continue
       states.set(filePath,{
+        identity:entry.identity,
         offset:Number(entry.offset)||0,
         size:entry.size,
         time:entry.time,
@@ -106,6 +107,7 @@ function saveScanCache(){
       }
     }
     const entry={
+      identity:a.identity,
       offset:a.offset||0,
       size:a.size,
       time:a.time,
@@ -167,9 +169,10 @@ function processEventLine(raw,a,mtimeMs){
 // 64 KB 流式字节状态机：命中磁盘缓存且 size/mtime 未变时 0 字节读取。
 function ingest(f){
   let a=states.get(f.path)
+  if(a?.identity!==f.identity)a=undefined
   if(a && a.size===f.size && a.time===f.mtimeMs)return a
   if(!a||a.size>f.size||(a.size===f.size&&a.time!==f.mtimeMs)){
-    a={offset:0,total:0,daily:{},start:0,done:0,delta:0,working:false}
+    a={identity:f.identity,offset:0,total:0,daily:{},start:0,done:0,delta:0,working:false}
     states.set(f.path,a)
     cacheDirty=true
   }
