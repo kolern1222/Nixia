@@ -366,3 +366,17 @@ do {
     let result=Coordinator.readAuxiliaryResponse(sleeper,input:input,output:output,request:request,timeout:0.2)
     assert(result.isEmpty && !sleeper.isRunning && Date().timeIntervalSince(start)<6)
 }
+
+do {
+    let process=Process(),out=Pipe(),err=Pipe()
+    process.executableURL=URL(fileURLWithPath:"/bin/sh")
+    process.arguments=["-c","printf 123456; printf abc >&2; exit 7"]
+    process.standardOutput=out
+    process.standardError=err
+    try! process.run()
+    let parts=ProcessOutput.drain(process,streams:[(out.fileHandleForReading,4),(err.fileHandleForReading,3)])
+    process.waitUntilExit()
+    assert(process.terminationStatus==7)
+    assert(parts[0].data==Data("1234".utf8) && parts[0].truncated)
+    assert(parts[1].data==Data("abc".utf8) && !parts[1].truncated)
+}

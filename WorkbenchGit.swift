@@ -184,23 +184,10 @@ enum GitDiffHelper {
         do{try proc.run()}catch{return nil}
         let deadline=DispatchWorkItem{if proc.isRunning {proc.terminate()}}
         DispatchQueue.global(qos:.utility).asyncAfter(deadline:.now()+timeout,execute:deadline)
-        let reader=pipe.fileHandleForReading
-        var data=Data()
-        var truncated=false
-        while true {
-            let chunk=reader.availableData
-            if chunk.isEmpty {break}
-            if data.count < maxBytes {
-                let remain=maxBytes-data.count
-                if chunk.count <= remain {data.append(chunk)}
-                else {data.append(chunk.prefix(remain));truncated=true}
-            } else {
-                truncated=true
-            }
-        }
+        let output=ProcessOutput.drain(proc,streams:[(pipe.fileHandleForReading,maxBytes)])[0]
         proc.waitUntilExit()
         deadline.cancel()
-        return (proc.terminationStatus,String(decoding:data,as:UTF8.self),truncated)
+        return (proc.terminationStatus,String(decoding:output.data,as:UTF8.self),output.truncated)
     }
 
     static func findGitRoot(_ dir:String)->String? {

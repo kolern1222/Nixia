@@ -17,7 +17,7 @@ struct ProcessOutput {
             if end == nil && !process.isRunning {end=DispatchTime.now()+1.0}
             if let end=end,DispatchTime.now() >= end {break}
             let ready=descriptors.withUnsafeMutableBufferPointer {
-                Darwin.poll($0.baseAddress,nfds_t($0.count),100)
+                Darwin.poll($0.baseAddress!,nfds_t($0.count),100)
             }
             if ready<0 {
                 if errno==EINTR {continue}
@@ -26,7 +26,7 @@ struct ProcessOutput {
             if ready==0 {continue}
             for i in descriptors.indices where descriptors[i].fd >= 0 && descriptors[i].revents != 0 {
                 let count=buffer.withUnsafeMutableBytes {
-                    Darwin.read(descriptors[i].fd,$0.baseAddress,$0.count)
+                    Darwin.read(descriptors[i].fd,$0.baseAddress!,$0.count)
                 }
                 if count<0 && (errno==EINTR || errno==EAGAIN) {continue}
                 if count<=0 {

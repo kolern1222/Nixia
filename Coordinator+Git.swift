@@ -309,37 +309,13 @@ extension Coordinator {
         do{try proc.run()}catch{return nil}
         let deadline=DispatchWorkItem{if proc.isRunning {proc.terminate()}}
         DispatchQueue.global(qos:.utility).asyncAfter(deadline:.now()+timeout,execute:deadline)
-        let group=DispatchGroup()
-        let lock=NSLock()
-        var outData=Data(), errData=Data()
-        group.enter()
-        DispatchQueue.global(qos:.utility).async{
-            let fh=outPipe.fileHandleForReading
-            while true {
-                let chunk=fh.availableData
-                if chunk.isEmpty {break}
-                lock.lock()
-                if outData.count<1_048_576 {outData.append(chunk.prefix(1_048_576-outData.count))}
-                lock.unlock()
-            }
-            group.leave()
-        }
-        group.enter()
-        DispatchQueue.global(qos:.utility).async{
-            let fh=errPipe.fileHandleForReading
-            while true {
-                let chunk=fh.availableData
-                if chunk.isEmpty {break}
-                lock.lock()
-                if errData.count<4096 {errData.append(chunk.prefix(4096-errData.count))}
-                lock.unlock()
-            }
-            group.leave()
-        }
+        let streams=ProcessOutput.drain(proc,streams:[
+            (outPipe.fileHandleForReading,1_048_576),
+            (errPipe.fileHandleForReading,4096)
+        ])
         proc.waitUntilExit()
         deadline.cancel()
-        _ = group.wait(timeout:.now()+1.0)
-        return (proc.terminationStatus,String(decoding:outData,as:UTF8.self),String(decoding:errData,as:UTF8.self))
+        return (proc.terminationStatus,String(decoding:streams[0].data,as:UTF8.self),String(decoding:streams[1].data,as:UTF8.self))
     }
 
     private static func isSafeInsideRoot(_ dst:URL,rootReal:String)->Bool {
