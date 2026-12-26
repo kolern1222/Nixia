@@ -190,14 +190,51 @@ enum MarkdownParser {
     final class Stream {
         private var prefix=""
         private var stable=[MarkdownBlock]()
+        private var openFence:(marker:Character,count:Int,lang:String)?
+        private var header=""
+        private var code=""
+        private var lastLine=""
+        private func clearFence(){
+            openFence=nil
+            header=""
+            code=""
+            lastLine=""
+        }
         func reset(){
+            clearFence()
             prefix=""
             stable=[]
         }
         func blocks(_ raw:String)->[MarkdownBlock] {
             if !raw.utf8.starts(with:prefix.utf8) {reset()}
-            let tail=String(decoding:raw.utf8.dropFirst(prefix.utf8.count),as:UTF8.self)
+            let bytes=raw.utf8.dropFirst(prefix.utf8.count)
+            if let fence=openFence,bytes.starts(with:header.utf8),
+               bytes.dropFirst(header.utf8.count).starts(with:code.utf8) {
+                let addition=String(decoding:bytes.dropFirst(header.utf8.count+code.utf8.count),as:UTF8.self)
+                if !addition.utf8.contains(13) {
+                    let changed=(lastLine+addition).components(separatedBy:"\n")
+                    if !changed.contains(where:{isFenceClose($0,marker:fence.marker,minCount:fence.count)}) {
+                        lastLine=changed.last ?? ""
+                        code+=addition
+                        return stable+[.codeBlock(language:fence.lang,code:code)]
+                    }
+                }
+            }
+            clearFence()
+            let tail=String(decoding:bytes,as:UTF8.self)
             if tail.utf8.contains(13) {return stable+parseBlocks(tail)}
+            if let newline=tail.firstIndex(of:"\n"),
+               let fence=parseFenceOpen(String(tail[..<newline])) {
+                let body=String(tail[tail.index(after:newline)...])
+                let lines=body.components(separatedBy:"\n")
+                if !lines.contains(where:{isFenceClose($0,marker:fence.marker,minCount:fence.count)}) {
+                    openFence=fence
+                    header=String(tail[...newline])
+                    code=body
+                    lastLine=lines.last ?? ""
+                    return stable+[.codeBlock(language:fence.lang,code:body)]
+                }
+            }
             var boundary=(bytes:0,count:0)
             let parsed=parseBlocks(tail){bytes,count in boundary=(bytes,count)}
             let result=stable+parsed

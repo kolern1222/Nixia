@@ -1895,3 +1895,18 @@ do {
         }
     }
 }
+
+do {
+    let stream=MarkdownParser.Stream()
+    var md="正文\n\n~~~~swift\n"
+    _=stream.blocks(md)
+    for n in 0..<500 {
+        md+="let a\(n)=\(n)\n"
+        let current=stream.blocks(md)
+        if n%50==0 {assert(current==MarkdownParser.blocks(md,useCache:false))}
+    }
+    for fragment in ["~~","~","~","x","\n","~~~~","\n","尾部"] {
+        md+=fragment
+        assert(stream.blocks(md)==MarkdownParser.blocks(md,useCache:false))
+    }
+}
