@@ -16,7 +16,10 @@ assert(parallel492.busy && parallel492.job.steps.count==2)
 let owner492=parallel492.job.id
 var other492=parallel492.job.steps[1]
 other492.output="stored sibling stream"
-try parallel492.store!.writeSteps([(ord:1,step:other492)],jobId:owner492,updated:Date())
+let checkpoint492=Date()
+try parallel492.store!.writeSteps([(ord:1,step:other492)],jobId:owner492,updated:checkpoint492)
+let stored492=try parallel492.store!.read().first{$0.id==owner492}!
+assert(stored492.updated.timeIntervalSince1970>=checkpoint492.timeIntervalSince1970)
 parallel492.jobLastWrite[owner492]=Date()
 parallel492.newSpaceTask(space492)
 assert(parallel492.job.id != owner492 && parallel492.mailRows.contains{$0.id==message492.id})

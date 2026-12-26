@@ -454,7 +454,7 @@ final class Ledger {
     }
     private func readUnlocked() throws -> [Job] {
         var stmt:OpaquePointer?
-        guard sqlite3_prepare_v2(db,"SELECT id,payload FROM job ORDER BY updated DESC",-1,&stmt,nil)==SQLITE_OK else{throw Fault.database}
+        guard sqlite3_prepare_v2(db,"SELECT id,payload,updated FROM job ORDER BY updated DESC",-1,&stmt,nil)==SQLITE_OK else{throw Fault.database}
         defer{sqlite3_finalize(stmt)}
         var jobs:[Job]=[]
         while true {
@@ -464,6 +464,11 @@ final class Ledger {
             let data=Data(bytes:blob,count:Int(sqlite3_column_bytes(stmt,1)))
             var job=try JSONDecoder().decode(Job.self,from:data)
             guard job.id.uuidString==String(cString:key) else{throw Fault.invalidRecord}
+            // Streaming checkpoints touch only the ordering column.
+            let timestamp=sqlite3_column_double(stmt,2)
+            if timestamp.isFinite && timestamp>job.updated.timeIntervalSince1970 {
+                job.updated=Date(timeIntervalSince1970:timestamp)
+            }
             let splitSteps=try readStepsUnlocked(jobId:job.id.uuidString)
             if !splitSteps.isEmpty {job.steps=splitSteps}
             jobs.append(job)
