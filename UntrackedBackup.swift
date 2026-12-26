@@ -58,8 +58,9 @@ struct UntrackedBackup:Codable,Equatable {
                       !url.path.hasPrefix(Ledger.folder.path+"/"),
                       let attrs=try? fm.attributesOfItem(atPath:url.path),
                       attrs[.type] as? FileAttributeType == .typeRegular,
-                      let size=attrs[.size] as? NSNumber,size.intValue<=min(limit,budget),
-                      let data=BoundedFile.read(url,limit:size.intValue),data.count==size.intValue else{continue}
+                      let size=attrs[.size] as? NSNumber,size.intValue<=limit else{continue}
+                guard size.intValue<=budget else{full=true;continue}
+                guard let data=BoundedFile.read(url,limit:size.intValue),data.count==size.intValue else{continue}
                 let key=hash(data),file=dir.appendingPathComponent(key)
                 if fm.fileExists(atPath:file.path) {
                     guard let stored=try? file.resourceValues(forKeys:[.fileSizeKey]),

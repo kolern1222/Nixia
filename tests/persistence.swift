@@ -410,3 +410,16 @@ do {
     let result=Coordinator.readAuxiliaryResponse(child,input:input,output:output,request:request,timeout:2)
     assert(result==Data("complete".utf8) && !child.isRunning && Date().timeIntervalSince(start)<4)
 }
+
+do {
+    let root=directory.appendingPathComponent("snapshot-budget")
+    try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
+    let names=(0..<4).map{"full-\($0)"}
+    for name in names {
+        try Data(repeating:21,count:2*1024*1024).write(to:root.appendingPathComponent(name))
+    }
+    try Data([1]).write(to:root.appendingPathComponent("extra"))
+    let result=UntrackedBackup.captureReport(names+["extra"],root:root)
+    assert(result.items.count==4 && result.items["extra"]==nil && result.full)
+    assert(result.items[names[0]]?.verifiedData()?.count==2*1024*1024)
+}
