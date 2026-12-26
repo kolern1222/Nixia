@@ -141,6 +141,11 @@ function saveScanCache(){
 
 loadScanCache()
 
+function counter(value){
+  if(typeof value==='string' && value.trim())value=Number(value)
+  return Number.isSafeInteger(value) && value>=0?value:null
+}
+
 function processEventLine(raw,a,mtimeMs){
   let row;try{row=JSON.parse(raw)}catch{return}
   if(row.type!=='event_msg')return
@@ -154,13 +159,15 @@ function processEventLine(raw,a,mtimeMs){
   if((!r?.limit_id || r.limit_id==='codex') && (r?.primary||r?.secondary)){a.quota=r;a.stamp=t}
   const u=p.info?.total_token_usage
   if(u){
-    const count=+u.total_tokens||0
+    const count=counter(u.total_tokens) ?? 0
     if(count>a.total){const key=day(t);a.daily[key]=(a.daily[key]||0)+count-a.total}
     a.total=Math.max(count,a.total)
-    a.hit=u.input_tokens?Math.min(100,Math.round(100*u.cached_input_tokens/u.input_tokens)):null
+    const input=counter(u.input_tokens),cached=counter(u.cached_input_tokens)
+    a.hit=input && cached!=null?Math.min(100,Math.round(100*cached/input)):null
   }
-  if(p.info?.model_context_window&&p.info.last_token_usage?.input_tokens)
-    a.ctx=Math.min(100,Math.round(1000*p.info.last_token_usage.input_tokens/p.info.model_context_window)/10)
+  const window=counter(p.info?.model_context_window)
+  const tokens=counter(p.info?.last_token_usage?.input_tokens)
+  if(window && tokens!=null)a.ctx=Math.min(100,Math.round(1000*tokens/window)/10)
 }
 
 // 64 KB 流式字节状态机：命中磁盘缓存且 size/mtime 未变时 0 字节读取。
