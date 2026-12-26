@@ -34,3 +34,6 @@
 
 ## 12 · 拆出提交准备、后台队列和导出，缩小运行器职责
 Coordinator+Runner 原 1681 行并置提交准备、进程调度、队列和导出。保留进程生命周期与事件处理，拆出 Submission、Queue、Export。仅将跨文件 handoff 与 startStep 从 private 调整为模块内部。逐行多重集校验方法体无损，验证 tests/serial.py 和 workspace-check.sh 的根目录通配构建路径、release 元数据。macOS 编译和队列回归仍需复测。
+
+## 13 · 分离 Markdown 解析、SwiftUI 展示与命令执行
+原 MarkdownView 超 1100 行，夹杂解析器、命令运行和 UI 生命周期。分别移入 MarkdownParser.swift、ShellSnippetRunner.swift，保留表格与代码展示组件在原文件。按完整源码区间重新拼接验证字节一致，不改访问级别或执行行为。release 和 shell 语法检查通过。自动审批拒绝额外安装 tree-sitter 和 tree-sitter-swift，已跳过，未新增依赖。Swift 编译需 macOS。
