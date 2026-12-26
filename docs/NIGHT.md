@@ -31,3 +31,6 @@
 
 ## 11 · DeepSeek 收到 SSE 结束标记即释放响应流
 额外缺陷。模拟服务发 [DONE] 后保持连接，旧版一直等 EOF，且会接收结束标记后的正文。改为跳出异步迭代，释放流；错误 HTTP 主动取消未读取响应体。真实 ReadableStream mock 断言立即取消、不拼尾随数据；原流式和工具循环套件通过。真实网络未调用。
+
+## 12 · 拆出提交准备、后台队列和导出，缩小运行器职责
+Coordinator+Runner 原 1681 行并置提交准备、进程调度、队列和导出。保留进程生命周期与事件处理，拆出 Submission、Queue、Export。仅将跨文件 handoff 与 startStep 从 private 调整为模块内部。逐行多重集校验方法体无损，验证 tests/serial.py 和 workspace-check.sh 的根目录通配构建路径、release 元数据。macOS 编译和队列回归仍需复测。
