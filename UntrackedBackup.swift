@@ -23,6 +23,22 @@ struct UntrackedBackup:Codable,Equatable {
         guard parent.standardizedFileURL.path==parent.resolvingSymlinksInPath().path else{return nil}
         return url
     }
+    private static func remainingSpace(in directory:URL)->Int {
+        var failed=false
+        guard let items=FileManager.default.enumerator(at:directory,
+            includingPropertiesForKeys:[.fileSizeKey],options:[.skipsSubdirectoryDescendants],
+            errorHandler:{_,_ in failed=true;return false}) else{return 0}
+        var free=128*1024*1024
+        for case let item as URL in items {
+            guard let values=try? item.resourceValues(forKeys:[.fileSizeKey]),
+                  let size=values.fileSize else{return 0}
+            let cost=max(4096,size)
+            if cost>free {return 0}
+            free-=cost
+            if free<4096 {return 0}
+        }
+        return failed ? 0:free
+    }
     static func capture(_ paths:[String],root:URL)->[String:Self] {
         captureReport(paths,root:root).items
     }
@@ -35,9 +51,7 @@ struct UntrackedBackup:Codable,Equatable {
         var result=[String:Self]()
         do{
             try fm.createDirectory(at:dir,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
-            let existing=try fm.contentsOfDirectory(at:dir,includingPropertiesForKeys:[.fileSizeKey])
-            var free=128*1024*1024
-            for item in existing {free-=max(4096,try item.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0)}
+            var free=remainingSpace(in:dir)
             var budget=8*1024*1024
             for path in paths {
                 guard let url=target(path,in:root),!FileLinkResolver.isSensitive(url.path),
