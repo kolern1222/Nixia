@@ -301,3 +301,16 @@ do {
     let stored=try cut.store!.read().first{$0.id==cut.job.id}!
     assert(stored.steps.last?.usage==step.usage)
 }
+
+do {
+    let search=Coordinator(folder:directory.appendingPathComponent("nightQuickSearch"))
+    search.newDraft(text:"quick",via:.deepseek)
+    search.bindWorkspace(v496Repo)
+    search.setWorkspaceMode("turbo")
+    let paths=(0..<6).map{"a/main.swift.\($0)"}+["z/Main.swift"]
+    let entries=paths.map{WorkspaceFileEntry(url:v496Repo.appendingPathComponent($0),rel:$0,lowerRel:$0.lowercased())}
+    search.workspaceCache=Coordinator.WorkspaceScanCache(root:search.effectiveWorkspacePath!,builtAt:Date(),entries:entries,truncated:false)
+    let matches=search.quickSearchFiles("main.swift")
+    assert(matches.count==6 && matches.first?.rel=="z/Main.swift")
+    assert(search.quickSearchFiles("",limit:-1).isEmpty)
+}

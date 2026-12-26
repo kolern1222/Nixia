@@ -9,7 +9,13 @@ struct WorkspaceFileEntry:Identifiable,Equatable {
     let lowerRel:String
     var relPath:String {rel}
     var fullPath:String {url.path}
-    var lowerName:String {url.lastPathComponent.lowercased()}
+    let lowerName:String
+    init(url:URL,rel:String,lowerRel:String){
+        self.url=url
+        self.rel=rel
+        self.lowerRel=lowerRel
+        lowerName=url.lastPathComponent.lowercased()
+    }
 }
 
 struct AttachedFile:Identifiable,Equatable {

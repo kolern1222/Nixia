@@ -866,7 +866,7 @@ extension Coordinator {
     }
 
     func quickSearchFiles(_ query:String,limit:Int=6)->[WorkspaceFileEntry] {
-        guard let ws=effectiveWorkspacePath,!ws.isEmpty else{return []}
+        guard limit>0,let ws=effectiveWorkspacePath,!ws.isEmpty else{return []}
         let q=query.trimmingCharacters(in:.whitespacesAndNewlines).lowercased()
         guard let cache=workspaceCache,cache.root==ws,Date().timeIntervalSince(cache.builtAt)<30 else{
             if quickScanInFlightRoot != ws {
@@ -891,9 +891,11 @@ extension Coordinator {
         var contains:[WorkspaceFileEntry]=[]
         for entry in cache.entries {
             if entry.lowerName == q {exactName.append(entry)}
-            else if entry.lowerName.hasPrefix(q) {prefixName.append(entry)}
-            else if entry.lowerRel.contains(q) {contains.append(entry)}
-            if exactName.count + prefixName.count >= limit {break}
+            else if entry.lowerName.hasPrefix(q) {
+                if prefixName.count<limit {prefixName.append(entry)}
+            }
+            else if contains.count<limit && entry.lowerRel.contains(q) {contains.append(entry)}
+            if exactName.count>=limit {break}
         }
         return Array((exactName+prefixName+contains).prefix(limit))
     }
