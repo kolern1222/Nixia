@@ -45,3 +45,12 @@ assert [json.loads(row[0]) for row in db.execute('SELECT payload FROM step ORDER
 assert json.loads(db.execute("SELECT payload FROM job WHERE id='old'").fetchone()[0]) == {'steps':[],'future':7}
 db.close()
 assert migration.index('guard needsMigration else') < migration.index('let migrate=')
+
+step_sql = re.search(r'"(SELECT step_id,payload FROM step WHERE job_id=\? ORDER BY ord ASC)"',full_source).group(1)
+db = sqlite3.connect(':memory:')
+db.executescript('CREATE TABLE step(job_id,step_id,ord,payload);CREATE INDEX idx_step_job ON step(job_id,ord);')
+db.executemany('INSERT INTO step VALUES(?,?,?,?)', [('a','two',1,'2'),('b','third',0,'3'),('a','one',0,'1')])
+cursor=db.cursor()
+for key,order in [('a',['one','two']),('b',['third']),('none',[]),('a',['one','two'])]:
+    assert [row[0] for row in cursor.execute(step_sql,(key,))] == order
+db.close()

@@ -70,10 +70,21 @@ final class Ledger {
         }
     }
     deinit {_ = queue.sync{sqlite3_close(db)}}
-    private func readStepsUnlocked(jobId:String) throws -> [RelayStep] {
+    private func prepareStepReader() throws -> OpaquePointer {
         var stmt:OpaquePointer?
         guard sqlite3_prepare_v2(db,"SELECT step_id,payload FROM step WHERE job_id=? ORDER BY ord ASC",-1,&stmt,nil)==SQLITE_OK else{throw Fault.database}
+        guard let stmt else{throw Fault.database}
+        return stmt
+    }
+
+    private func readStepsUnlocked(jobId:String) throws -> [RelayStep] {
+        let stmt=try prepareStepReader()
         defer{sqlite3_finalize(stmt)}
+        return try readStepsUnlocked(jobId:jobId,statement:stmt,decoder:JSONDecoder())
+    }
+
+    private func readStepsUnlocked(jobId:String,statement stmt:OpaquePointer,decoder:JSONDecoder) throws -> [RelayStep] {
+        guard sqlite3_reset(stmt)==SQLITE_OK else{throw Fault.database}
         let transient=unsafeBitCast(-1,to:sqlite3_destructor_type.self)
         guard sqlite3_bind_text(stmt,1,jobId,-1,transient)==SQLITE_OK else{throw Fault.database}
         var steps:[RelayStep]=[]
@@ -82,7 +93,7 @@ final class Ledger {
             if code==SQLITE_DONE{return steps}
             guard code==SQLITE_ROW,let blob=sqlite3_column_blob(stmt,1),let key=sqlite3_column_text(stmt,0) else{throw Fault.database}
             let data=Data(bytes:blob,count:Int(sqlite3_column_bytes(stmt,1)))
-            let step=try JSONDecoder().decode(RelayStep.self,from:data)
+            let step=try decoder.decode(RelayStep.self,from:data)
             guard step.id.uuidString==String(cString:key) else{throw Fault.invalidRecord}
             steps.append(step)
         }
@@ -91,20 +102,23 @@ final class Ledger {
         var stmt:OpaquePointer?
         guard sqlite3_prepare_v2(db,"SELECT id,payload,updated FROM job ORDER BY updated DESC",-1,&stmt,nil)==SQLITE_OK else{throw Fault.database}
         defer{sqlite3_finalize(stmt)}
+        let stepReader=try prepareStepReader()
+        defer{sqlite3_finalize(stepReader)}
+        let decoder=JSONDecoder()
         var jobs:[Job]=[]
         while true {
             let code=sqlite3_step(stmt)
             if code==SQLITE_DONE{return jobs}
             guard code==SQLITE_ROW,let blob=sqlite3_column_blob(stmt,1),let key=sqlite3_column_text(stmt,0) else{throw Fault.database}
             let data=Data(bytes:blob,count:Int(sqlite3_column_bytes(stmt,1)))
-            var job=try JSONDecoder().decode(Job.self,from:data)
+            var job=try decoder.decode(Job.self,from:data)
             guard job.id.uuidString==String(cString:key) else{throw Fault.invalidRecord}
             // Streaming checkpoints touch only the ordering column.
             let timestamp=sqlite3_column_double(stmt,2)
             if timestamp.isFinite && timestamp>job.updated.timeIntervalSince1970 {
                 job.updated=Date(timeIntervalSince1970:timestamp)
             }
-            let splitSteps=try readStepsUnlocked(jobId:job.id.uuidString)
+            let splitSteps=try readStepsUnlocked(jobId:job.id.uuidString,statement:stepReader,decoder:decoder)
             if !splitSteps.isEmpty {job.steps=splitSteps}
             jobs.append(job)
         }
