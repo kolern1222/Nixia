@@ -261,8 +261,8 @@ function agy(){
 
 let dsCacheKey='', dsCacheVal=null
 function cachedUsageToday(todayKey){
-  const key=`${todayKey}|${statSig(dsUsageDb)}|${statSig(dsUsageDb+'-wal')}`
-  if(dsCacheVal && key===dsCacheKey)return dsCacheVal
+  const key=`${todayKey}|${statSig(dsUsageDb)}|${statSig(dsUsageDb+'-wal')}|${statSig(dsUsageDb+'.incomplete')}`
+  if(dsCacheVal && !dsCacheVal.error && key===dsCacheKey)return dsCacheVal
   dsCacheVal=usageToday()
   dsCacheKey=key
   return dsCacheVal

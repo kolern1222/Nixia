@@ -167,5 +167,18 @@ try {
   assert.equal(dsCalls,0)
   await qd.refresh('ds',false,()=>{})
   assert.equal(dsCalls,1)
+  const fileForFailure=statisticsFile()
+  fs.renameSync(fileForFailure,fileForFailure+'.saved')
+  fs.mkdirSync(fileForFailure)
+  try{
+    assert.equal(recordUsage({total_tokens:9},'chat'),false)
+    global.fetch=async()=>Response.json({usage:{total_tokens:9},choices:[{message:{content:'survived'}}]})
+    assert.equal((await deepSeek('test','off')).text,'survived')
+  }finally{
+    fs.rmdirSync(fileForFailure)
+    fs.renameSync(fileForFailure+'.saved',fileForFailure)
+  }
+  assert.equal(usageToday().writeFailed,true)
+  assert(!usageToday(new Date(2000,1,1)).writeFailed)
   console.log('Quota normalization, ownership, expiry, errors, balance, daily counters, v456 guards and v491 ds hydrate OK')
 } finally {process.env.HOME=oldHome;fs.rmSync(root,{recursive:true,force:true})}

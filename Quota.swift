@@ -217,6 +217,9 @@ struct QuotaPage:View {
                 detail("输入 / 输出","\(m.dsNumber("input")) / \(m.dsNumber("output"))")
                 detail("合计 Token",m.dsNumber("total").formatted())
                 detail("快聊 / 推荐 / 接力 / Brain","\(m.dsNumber("chat")) / \(m.dsNumber("recommend")) / \(m.dsNumber("relay")) / \(m.dsNumber("brain"))")
+                if m.dsToday["writeFailed"] as? Bool == true {
+                    Text("今日部分用量未能写入，合计可能偏低。").font(.caption).foregroundStyle(rust)
+                }
                 Text(m.dsNumber("missing")>0 ? "有 \(m.dsNumber("missing")) 次未返回 Token，合计可能偏低。":"只统计本机收到的 API 用量，按本地日期归零。").font(.system(size:11)).foregroundStyle(quiet)
             }
         }
