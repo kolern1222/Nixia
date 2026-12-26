@@ -22,6 +22,7 @@ export async function pull(s,path,transport=connect,options={}){
   try{
     check(client.cwd===path,mismatch)
     const clientInfo={name:'nixia',version:'4.9.9'}
+    const tooMany='待同步内容过多，请在原生端整理后手动交接。'
     let rows
     if(s.runner==='codex'){
       await client.rpc('initialize',{clientInfo,capabilities:{experimentalApi:false}})
@@ -32,6 +33,7 @@ export async function pull(s,path,transport=connect,options={}){
       check(typeof s.turnId==='string' && s.turnId && Array.isArray(thread.turns),missing)
       const index=thread.turns.findIndex(t=>t?.id===s.turnId)
       check(index>=0 && thread.turns.findLastIndex(t=>t?.id===s.turnId)===index,missing)
+      check(thread.turns.length-index-1<=20,tooMany)
       rows=thread.turns.slice(index+1).map(t=>{
         check(t.status==='completed' && t.id,incomplete)
         const messages=t.items.filter(i=>i.type==='agentMessage')
@@ -58,17 +60,27 @@ export async function pull(s,path,transport=connect,options={}){
       check(!malformed,incomplete)
       check(typeof s.anchor==='string' && s.anchor.trim(),missing)
       check(size<=4000000,'历史过长，未导入。')
-      let anchors=history.map((x,i)=>x.answer.trim()===s.anchor?.trim()?i:-1).filter(i=>i>=0)
-      // Only disambiguate repeated answers. Native prompts may contain extra context.
+      const answer=s.anchor.trim()
       const question=typeof s.anchorQuestion==='string'?s.anchorQuestion.trim():''
-      if(anchors.length>1 && question)anchors=anchors.filter(i=>{
-        const prompt=history[i].question.trim()
-        return prompt===question || prompt.endsWith('\n\n'+question) || prompt.endsWith('\n\n=== 本轮任务 ===\n'+question)
-      })
-      check(anchors.length===1,missing)
-      rows=history.slice(anchors[0]+1)
+      const endings=question?['\n\n'+question,'\n\n=== 本轮任务 ===\n'+question]:[]
+      let matches=0,anchor=-1,contextMatches=0,contextIndex=-1
+      for(const [i,item] of history.entries()){
+        if(item.answer.trim()!==answer)continue
+        matches++
+        anchor=i
+        if(!question)continue
+        const prompt=item.question.trim()
+        if(prompt===question || endings.some(end=>prompt.endsWith(end))){
+          contextMatches++
+          contextIndex=i
+        }
+      }
+      check(matches===1 || contextMatches===1,missing)
+      const start=(matches===1?anchor:contextIndex)+1
+      check(history.length-start<=20,tooMany)
+      rows=history.slice(start)
     }
-    check(rows.length<=20 && JSON.stringify(rows).length<=180000,'待同步内容过多，请在原生端整理后手动交接。')
+    check(JSON.stringify(rows).length<=180000,tooMany)
     check(rows.every(x=>x.answer.trim()),incomplete)
     return {rows}
   }finally{await client.close()}

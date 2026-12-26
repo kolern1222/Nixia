@@ -57,3 +57,15 @@ const contextual=(kind,event)=>repeated(kind,msg=>{
   event(msg)
 })
 assert.equal((await pull({...duplicate,anchorQuestion:'first'},cwd,contextual)).rows.length,1)
+
+let inspected=0
+thread.turns=[{id:'old'},...Array.from({length:21},(_,index)=>({
+  id:String(index),status:'completed',get items(){inspected++;return turn.items}
+}))]
+await assert.rejects(pull(s,cwd,mock),/待同步内容过多/)
+assert.equal(inspected,0)
+const ambiguous=(kind,event)=>repeated(kind,msg=>{
+  if(msg.params.update.sessionUpdate==='user_message_chunk')msg.params.update.content.text='same'
+  event(msg)
+})
+await assert.rejects(pull({...duplicate,anchorQuestion:'same'},cwd,ambiguous),/交接位置/)
