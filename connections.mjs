@@ -282,7 +282,16 @@ export async function searchFilesSafeAsync(baseDir,requestedDir='.',query='',jai
   if(resolved.error)return resolved
   const q=String(query||'').trim().toLowerCase()
   if(!q)return {error:'请提供搜索关键词'}
-  if(!rgBin)return searchFilesSafe(baseDir,requestedDir,query,jailed,vmRelaxed)
+  const fallback=async()=>{
+    const iterator=walkSearch(resolved,q,isBlockedSearch,searchPlan(resolved,isBlockedSearch,vmRelaxed))
+    while(!signal?.aborted){
+      const step=iterator.next()
+      if(step.done)return step.value
+      await new Promise(resolve=>setImmediate(resolve))
+    }
+    return {error:'搜索已中止'}
+  }
+  if(!rgBin)return fallback()
   const {matches,globs,pushRel,parseRgMatches,result,markPartial}=searchPlan(resolved,isBlockedSearch,vmRelaxed)
   const scanRgFilesAsync=async()=>{
     if(matches.length>40||signal?.aborted)return
@@ -312,6 +321,7 @@ export async function searchFilesSafeAsync(baseDir,requestedDir='.',query='',jai
     ],{encoding:'utf8',timeout:1600,maxBuffer:512*1024,signal:signal||undefined})
     parseRgMatches(r.stdout)
     await scanRgFilesAsync()
+    if(signal?.aborted)return {error:'搜索已中止'}
     return result()
   }catch(e){
     if(signal?.aborted||e?.name==='AbortError')return {error:'搜索已中止'}
@@ -326,9 +336,10 @@ export async function searchFilesSafeAsync(baseDir,requestedDir='.',query='',jai
     }
     if(e?.code===1||e?.code===2||maxBuf||matches.length>0){
       await scanRgFilesAsync()
+      if(signal?.aborted)return {error:'搜索已中止'}
       return result(maxBuf||e.code===2)
     }
-    return searchFilesSafe(baseDir,requestedDir,query,jailed,vmRelaxed)
+    return fallback()
   }
 }
 
@@ -339,7 +350,6 @@ export function searchFilesSafe(baseDir,requestedDir='.',query='',jailed=false,v
   const q=String(query||'').trim().toLowerCase()
   if(!q)return {error:'请提供搜索关键词'}
   const plan=searchPlan(resolved,isBlockedSearch,vmRelaxed)
-  const {skip,binaryExt}=plan
   if(rgBin){
     const {matches,globs,pushRel,parseRgMatches,result,markPartial}=plan
     const scanRgFiles=()=>{
@@ -381,25 +391,34 @@ export function searchFilesSafe(baseDir,requestedDir='.',query='',jailed=false,v
       }
     }
   }
+  const iterator=walkSearch(resolved,q,isBlockedSearch,plan)
+  let step
+  do{step=iterator.next()}while(!step.done)
+  return step.value
+}
+
+function* walkSearch(resolved,q,isBlockedSearch,{skip,binaryExt}){
   const matches=[]
   const started=Date.now()
   const maxScannedFiles=1500
   const maxVisitedDirs=400
   const maxMs=1800
   let scannedFiles=0,visitedDirs=0,truncated=false,partial=false
-  function walk(dir,depth){
+  let visited=0
+  function* walk(dir,depth){
     if(truncated||depth>4||matches.length>=40)return
     if(visitedDirs>=maxVisitedDirs||Date.now()-started>=maxMs){truncated=true;return}
     visitedDirs++
     let entries
     try{entries=fs.readdirSync(dir,{withFileTypes:true})}catch{return}
     for(const e of entries){
+      if(++visited%32===0)yield
       if(truncated||matches.length>=40)break
       if(scannedFiles>=maxScannedFiles||Date.now()-started>=maxMs){truncated=true;break}
       const full=path.join(dir,e.name)
       if(isBlockedSearch(full))continue
       if(e.isDirectory()){
-        if(!skip.has(e.name)&&!e.name.startsWith('.')&&!e.name.endsWith('.app')&&!e.name.endsWith('.framework')&&!e.name.endsWith('.xcassets'))walk(full,depth+1)
+        if(!skip.has(e.name)&&!e.name.startsWith('.')&&!e.name.endsWith('.app')&&!e.name.endsWith('.framework')&&!e.name.endsWith('.xcassets'))yield* walk(full,depth+1)
         continue
       }
       if(!e.isFile())continue
@@ -429,7 +448,7 @@ export function searchFilesSafe(baseDir,requestedDir='.',query='',jailed=false,v
       }catch{}
     }
   }
-  walk(resolved.real,0)
+  yield* walk(resolved.real,0)
   return {root:resolved.display,matches,...(truncated||partial||matches.length>=40?{truncated:true,scannedFiles}:{})}
 }
 

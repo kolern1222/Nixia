@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
+import {pathToFileURL} from 'node:url'
 import path from 'node:path'
 import {searchFilesSafe,searchFilesSafeAsync} from '../connections.mjs'
 const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'nx-search-')))
@@ -16,5 +17,13 @@ try{
       assert.equal(result.matches.length,expected,query)
     }
   }
+  const fixture=path.join(root,'fallback.mjs')
+  const source=fs.readFileSync('connections.mjs','utf8').replace(/^const rgBin=.*$/m,'const rgBin=undefined')
+  fs.writeFileSync(fixture,source)
+  const fallback=await import(pathToFileURL(fixture))
+  const ctrl=new AbortController()
+  setImmediate(()=>ctrl.abort())
+  assert.match((await fallback.searchFilesSafeAsync(root,'.','absent-target',true,ctrl.signal)).error,/中止/)
+  assert.deepEqual(await fallback.searchFilesSafeAsync(root,'.','singleton',true),fallback.searchFilesSafe(root,'.','singleton',true))
   console.log('v497 sync and async search truncation OK')
 }finally{fs.rmSync(root,{recursive:true,force:true})}
