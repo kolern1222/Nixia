@@ -2,7 +2,7 @@ import {replaceCache} from './cache-file.mjs'
 import {sharedCatalog,updateCatalog,catalogExpired} from './catalog.mjs'
 import {publishQuota,validLimits,panelVisible,destination} from './share.mjs'
 let preferences
-import {usageDSH} from './dsh.mjs'
+import {usageDSH,executable as dshExecutable} from './dsh.mjs'
 import {createInterface} from 'node:readline'
 import {Quotas,freshLocalQuota} from './quota.mjs'
 import {usageToday} from './ds-usage.mjs'
@@ -257,7 +257,7 @@ function cachedUsageToday(todayKey){
 
 let dshCacheKey='', dshCacheVal=null
 function cachedUsageDSH(todayKey){
-  const key=`${todayKey}|${statSig(dshLedger)}`
+  const key=`${todayKey}|${statSig(dshLedger)}|${statSig(dshExecutable)}`
   if(dshCacheVal && key===dshCacheKey)return dshCacheVal
   dshCacheVal=usageDSH()
   dshCacheKey=key
