@@ -169,6 +169,7 @@ struct GitChangeFile:Identifiable,Equatable {
     var oldPath:String?=nil
     var sourceRoot:String?=nil
     var comparisonBase:String?=nil
+    var comparisonTree:String?=nil
     var sourceIdentity:String?=nil
 }
 
@@ -283,7 +284,7 @@ enum GitDiffHelper {
             let kind=code=="??" ? "U" : code.contains("R") ? "R" : code.contains("A") ? "A" : code.contains("D") ? "D" : "M"
             let stat=counts[path] ?? (0,0)
             items.append(GitChangeFile(path:path,status:kind,added:stat.0,deleted:stat.1,isUntracked:code=="??",
-                                       oldPath:old,sourceRoot:origin,comparisonBase:base,sourceIdentity:identity))
+                                       oldPath:old,sourceRoot:origin,comparisonBase:baseRef.flatMap{$0.isEmpty ? nil:$0},comparisonTree:base,sourceIdentity:identity))
         }
         if let base {
             guard let fields=records(root,["diff","--name-status","-z","-M",base,"--"]) else{return []}
@@ -315,7 +316,9 @@ enum GitDiffHelper {
             return "+++ \(file.path) (新增未跟踪文件)\n" + lines.map{"+\($0)"}.joined(separator:"\n")
         }
         var targetRef="HEAD"
-        if let ref=baseRef,!ref.isEmpty {
+        if let pinned=file.comparisonTree,(baseRef==nil || baseRef==file.comparisonBase) {
+            targetRef=pinned
+        } else if let ref=baseRef,!ref.isEmpty {
             guard let tree=resolvedTree(root,ref:ref) else{return "（无法读取原始基线，请核对仓库状态）"}
             targetRef=tree
         }
@@ -354,7 +357,7 @@ enum GitDiffHelper {
             guard records(root,["--literal-pathspecs","ls-files","--others","--exclude-standard","-z","--",file.path])==[file.path] else{return false}
             return trash()
         }
-        if let base=file.comparisonBase {
+        if let base=file.comparisonTree ?? file.comparisonBase {
             // Comparing committed worktree changes must not stage a deletion against HEAD.
             guard git(["diff","--cached","--quiet","HEAD"]) else{return false}
             if file.status=="A" {

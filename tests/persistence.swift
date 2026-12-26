@@ -175,7 +175,10 @@ assert(gitWT(repo498.path,["commit","-m","add and rename"]).code==0)
 let compare498=GitDiffHelper.loadChanges(repo498.path,baseRef:base498)
 assert(compare498.contains{$0.path==odd498 && $0.added==1 && $0.oldPath=="old.txt"})
 let added498=compare498.first{$0.path=="same.txt"}!
-assert(GitDiffHelper.revertFile(repo498.path,file:added498))
+assert(added498.comparisonBase==base498 && added498.comparisonTree != nil)
+wb498.gitRoot=GitDiffHelper.findGitRoot(repo498.path)
+wb498.overrideGitBaseRef=base498
+assert(wb498.revertGitFile(added498,workspace:repo498.path))
 assert(gitWT(repo498.path,["diff","--cached","--quiet"]).code==0)
 assert(!FileManager.default.fileExists(atPath:repo498.appendingPathComponent("same.txt").path))
 print("v498 rename stats, comparison index and stale revert guards OK")
