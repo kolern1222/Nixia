@@ -4,42 +4,14 @@ import SwiftUI
 extension Coordinator {
     // MARK: - 执行前轻量 Git 快照与一键回滚
     private static func runGitSync(cwd:String,args:[String],timeout:Double=1.5,maxBytes:Int=4_194_304)->(code:Int32,stdout:String,truncated:Bool)? {
-        guard FileManager.default.isExecutableFile(atPath:"/usr/bin/git") else{return nil}
-        let proc=Process()
-        proc.executableURL=URL(fileURLWithPath:"/usr/bin/git")
-        proc.arguments=["-C",cwd]+args
-        let pipe=Pipe()
-        proc.standardOutput=pipe
-        proc.standardError=FileHandle.nullDevice
-        do{try proc.run()}catch{return nil}
-        let deadline=DispatchWorkItem{if proc.isRunning {proc.terminate()}}
-        DispatchQueue.global(qos:.utility).asyncAfter(deadline:.now()+timeout,execute:deadline)
-        let reader=pipe.fileHandleForReading
-        var data=Data()
-        var truncated=false
-        while true {
-            let chunk=reader.availableData
-            if chunk.isEmpty {break}
-            if data.count < maxBytes {
-                let remain=maxBytes-data.count
-                if chunk.count <= remain {data.append(chunk)}
-                else {
-                    data.append(chunk.prefix(remain))
-                    truncated=true
-                    try? reader.close()
-                    if proc.isRunning {proc.terminate()}
-                    break
-                }
-            } else {
-                truncated=true
-                try? reader.close()
-                if proc.isRunning {proc.terminate()}
-                break
-            }
-        }
-        proc.waitUntilExit()
-        deadline.cancel()
-        return (proc.terminationStatus,String(decoding:data,as:UTF8.self),truncated)
+        guard let result=runGitBytes(cwd:cwd,args:args,timeout:timeout,maxBytes:maxBytes),
+              let text=String(data:result.data,encoding:.utf8) else{return nil}
+        return (result.code,text,result.truncated)
+    }
+
+    static func gitPathLine(_ output:String)->String {
+        guard output.utf8.last==10 else{return output}
+        return String(decoding:output.utf8.dropLast(),as:UTF8.self)
     }
 
     typealias GitSnapshot=(ref:String,indexRef:String?,untracked:[String],truncated:Bool,identity:String,backup:[String:UntrackedBackup],full:Bool)
@@ -101,7 +73,7 @@ extension Coordinator {
         guard let rootRes=runGitSync(cwd:workspace,args:["rev-parse","--show-toplevel"]),rootRes.code==0 else{
             return (false,"当前目录不是有效的 Git 仓库。")
         }
-        let root=rootRes.stdout.trimmingCharacters(in:.whitespacesAndNewlines)
+        let root=gitPathLine(rootRes.stdout)
         guard repositoryIdentity(root)==identity else{
             return (false,"当前仓库与快照来源不一致，未执行回滚。")
         }
@@ -114,7 +86,7 @@ extension Coordinator {
         guard let snapshot=paths(["ls-tree","-r","--name-only","-z",ref]),
               let staged=paths(["ls-tree","-r","--name-only","-z",idx]),
               let repoDir=runGitSync(cwd:root,args:["rev-parse","--absolute-git-dir"]),repoDir.code==0,
-              !FileManager.default.fileExists(atPath:repoDir.stdout.trimmingCharacters(in:.newlines)+"/index.lock")
+              !FileManager.default.fileExists(atPath:gitPathLine(repoDir.stdout)+"/index.lock")
         else{return (false,"快照不可用、文件列表不完整或 Git 已锁定，未开始回滚。")}
         let wasTruncated=preUntracked==nil || preUntrackedTruncated==true || (preUntrackedTruncated==nil && (preUntracked?.count ?? 0)>=500)
         let fm=FileManager.default

@@ -334,3 +334,7 @@ do {
     waitForTask{callbacks==3}
     assert(scanner.workspaceCache==nil)
 }
+
+assert(Coordinator.gitPathLine("/tmp/工程 \n")=="/tmp/工程 ")
+assert(Coordinator.gitPathLine("/tmp/a\n\n")=="/tmp/a\n")
+assert(Coordinator.gitPathLine("/tmp/b\r\n")=="/tmp/b\r")
