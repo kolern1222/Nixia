@@ -6,6 +6,7 @@
 | --- | --- |
 | main.swift、RelayView.swift、RelayComposer.swift | 应用启动、工作台和输入区 |
 | Coordinator*.swift、Routing.swift | 协调任务、执行、Git 和额度显示 |
+| WorkbenchController.swift、WorkbenchGit.swift、FileLinkResolver.swift | 工作台状态、Git 差异和文件链接解析 |
 | Ledger.swift、PendingResults.swift、UntrackedBackup.swift | 本地存储、写入失败恢复及未跟踪文件备份 |
 | agent-host.mjs、brain.mjs、bridge.mjs | 模型进程、协作步骤及通信 |
 | quota.mjs、deepseek.mjs、dsh.mjs | 用量和服务适配 |
