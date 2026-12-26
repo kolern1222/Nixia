@@ -56,3 +56,26 @@ for(const failed of [false,true]){
     fixture.stderr.destroy()
   }
 }
+
+{
+  const fixture=Object.assign(new EventEmitter(),{
+    stdin:new PassThrough(),stdout:new PassThrough(),stderr:new PassThrough(),exitCode:0
+  })
+  const client=connect('codex',()=>{},{fixture})
+  const keepAlive=setTimeout(()=>{},2000)
+  try{
+    await assert.rejects(client.rpc('invalid',{value:1n}),TypeError)
+    const pending=client.rpc('large',{data:'a'.repeat(200000)},500)
+    assert.equal(fixture.stdin.writableNeedDrain,true)
+    fixture.stdout.write(JSON.stringify({id:2,result:'ok'})+'\n')
+    assert.equal(await pending,'ok')
+    fixture.stdin.resume()
+    fixture.stdin.end()
+    await assert.rejects(client.rpc('closed',{},250),/程序已断开/)
+  }finally{
+    clearTimeout(keepAlive)
+    await client.close()
+    fixture.stdout.destroy()
+    fixture.stderr.destroy()
+  }
+}

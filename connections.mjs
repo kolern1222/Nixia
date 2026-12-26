@@ -932,7 +932,7 @@ export function connect(kind, onEvent=()=>{}, options={}) {
   })
   function rpc(method,params={},timeout=20000,idleReset=false) {
     if(signal?.aborted && method!=='turn/interrupt')return Promise.reject(signal.reason)
-    if(closed)return Promise.reject(new Notice('程序已断开。'))
+    if(closed || !proc.stdin.writable)return Promise.reject(new Notice('程序已断开。'))
     const id=++serial
     return new Promise((resolve,reject)=>{
       let timer=null
@@ -947,7 +947,13 @@ export function connect(kind, onEvent=()=>{}, options={}) {
         reject:e=>{if(timer)clearTimeout(timer);reject(e)},
         resetIdle:idleReset?arm:null
       })
-      send({id,method,params})
+      try{
+        send({id,method,params})
+      }catch(error){
+        calls.delete(id)
+        clearTimeout(timer)
+        reject(error)
+      }
     })
   }
   let closing
