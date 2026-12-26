@@ -4,7 +4,7 @@ import {publishQuota,validLimits,panelVisible,destination} from './share.mjs'
 let preferences
 import {usageDSH} from './dsh.mjs'
 import {createInterface} from 'node:readline'
-import {Quotas} from './quota.mjs'
+import {Quotas,freshLocalQuota} from './quota.mjs'
 import {usageToday} from './ds-usage.mjs'
 import {keyStatus} from './deepseek.mjs'
 import fs from 'node:fs'
@@ -39,8 +39,7 @@ let archivedFilesCache=[], lastArchivedScanAt=0
 const bootAt=Date.now()
 const BOOT_GRACE_MS=12000
 let deferredAutoTimer=null
-let lastLocalCodexStamp=0
-let lastHasLocalCodexQuota=false
+let localQuota={}
 let cacheDirty=false
 
 function statSig(file){
@@ -320,8 +319,7 @@ function snap(){
     for(const [k,v] of Object.entries(a.daily))totals[k]=(totals[k]||0)+v
   }
   saveScanCache()
-  lastLocalCodexStamp=latest.stamp||0
-  lastHasLocalCodexQuota=!!latest.quota
+  localQuota={stamp:latest.stamp,quota:latest.quota}
   const history=Array.from({length:126},(_,i)=>{const date=new Date();date.setDate(date.getDate()-125+i);return totals[day(date)]||0})
   const accounts=limits.snapshot(latest,now)
   const {five,week}=accounts.codex
@@ -347,7 +345,7 @@ function refreshAuto(target='all'){
     }
     return
   }
-  const localCodexFresh=lastHasLocalCodexQuota && (Date.now()-lastLocalCodexStamp<900000)
+  const localCodexFresh=freshLocalQuota(localQuota)
   for(const key of ['codex','ds','gemini']){
     if(key===target || target==='all'){
       void limits.refresh(key,false,publish,{localCodexFresh})

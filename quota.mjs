@@ -97,7 +97,13 @@ export function parseAGY(raw){
   }
   return normalized
 }
-function valid(data){return data?.five?.value>=0 || data?.week?.value>=0}
+function valid(data,now=Date.now()){
+  return [data?.five,data?.week].some(w=>w?.value>=0 && (!w.until || w.until>now))
+}
+export function freshLocalQuota(local,now=Date.now()){
+  const age=now-local?.stamp
+  return age>=0 && age<900000 && valid(parseCodex(local?.quota),now)
+}
 export async function queryCodex(){
   const c=connect('codex')
   try{
@@ -193,7 +199,7 @@ export class Quotas {
   snapshot(local={},now=Date.now()){
     const c=this.records.codex??{}
     const log=parseCodex(local.quota)
-    const useLog=valid(log) && (local.stamp||0)>(c.stamp||0)
+    const useLog=valid(log,now) && (local.stamp||0)>(c.stamp||0)
     const codex=useLog?{...log,stamp:local.stamp,loading:c.loading,error:c.error,source:'会话'}:{...c,source:'账户'}
     const view=o=>({...o,five:readWindow(o.five,now),week:readWindow(o.week,now)})
     return {codex:view(codex),gemini:view(this.records.gemini??{}),ds:this.records.ds??{}}

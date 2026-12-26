@@ -32,6 +32,13 @@ try {
   assert.equal(q.snapshot({},reset+1).codex.five.value,-1)
   const local={stamp:now+10000,quota:{primary:{used_percent:50,resets_at:reset},secondary:{used_percent:93,resets_at:reset}}}
   assert.equal(q.snapshot(local).codex.five.value,50)
+  const expired={stamp:now+100,quota:{primary:{used_percent:99,resets_at:now-1}}}
+  assert.equal(q.snapshot(expired,now+101).codex.five.value,62)
+  const {freshLocalQuota}=await import('../quota.mjs')
+  assert.equal(freshLocalQuota(expired,now+101),false)
+  assert.equal(freshLocalQuota(local,now),false)
+  assert.equal(freshLocalQuota(local,now+10001),true)
+  assert.equal(freshLocalQuota({...expired,quota:{primary:{used_percent:25,window_minutes:12}}},now+101),false)
   local.stamp=now-10000
   assert.equal(q.snapshot(local).codex.five.value,62)
   q.readers.codex=async()=>{throw new Error('redacted')}
