@@ -943,3 +943,4 @@ console.log('Native session IDs, stale history, cached token counts, scope misma
   console.log('v497 ACP quota failure with end_turn OK')
 }
 await import('./trace-window.mjs')
+await import('./catalog-refresh.mjs')

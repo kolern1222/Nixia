@@ -83,17 +83,11 @@ export async function updateCatalog(kind='all',options={}){
   if(kind!=='all'&&!Object.hasOwn(sources,kind))return false
   const cacheDir=options.cacheDir||path.join(brain,'runtime/catalog')
   const codexCacheFile=options.codexCacheFile||path.join(os.homedir(),'.codex/models_cache.json')
-  // 零进程快路径：Codex 与 AGY 快照均新鲜时直接返回；仅 Codex 过期时直读本地缓存。
+  // Only the local Codex cache is refreshed here. A missing AGY cache
+  // must not suppress notification of a successful Codex update.
   if(kind==='all'){
-    const codexInfo=sharedModels('codex',cacheDir)
-    const acpInfo=sharedModels('acp',cacheDir)
-    if(codexInfo && !codexInfo.stale && acpInfo && !acpInfo.stale)return false
-    if(!codexInfo || codexInfo.stale){
-      const codexRefreshed=refreshCodexFromLocalCache(cacheDir,codexCacheFile)
-      if(acpInfo && !acpInfo.stale)return codexRefreshed
-    }
-  }else if(kind==='codex'){
-    if(refreshCodexFromLocalCache(cacheDir,codexCacheFile))return true
+    const current=sharedModels('codex',cacheDir)
+    if(current && !current.stale)return false
   }
-  return false
+  return (kind==='all'||kind==='codex') && refreshCodexFromLocalCache(cacheDir,codexCacheFile)
 }
