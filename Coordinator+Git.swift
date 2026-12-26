@@ -323,9 +323,11 @@ extension Coordinator {
             return (false,0,0,"主仓库或隔离目录已不存在。")
         }
         var diffBase="HEAD"
-        if let base=baseRef,!base.isEmpty,
-           let chk=runGitSync(cwd:worktreePath,args:["rev-parse","--verify",base],timeout:2.0),chk.code==0 {
-            diffBase=base
+        if let base=baseRef,!base.isEmpty {
+            guard let tree=GitDiffHelper.resolvedTree(worktreePath,ref:base) else{
+                return (false,0,0,"无法读取原始基线，未合入改动。请核对仓库状态。")
+            }
+            diffBase=tree
         }
         let allTracked:[String]
         if let nameRes=runGitSync(cwd:worktreePath,args:["diff","--name-only","-z",diffBase]),nameRes.code==0,!nameRes.truncated {

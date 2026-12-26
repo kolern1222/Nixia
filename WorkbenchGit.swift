@@ -241,13 +241,23 @@ enum GitDiffHelper {
         return raw.stdout.split(separator:"\0").map(String.init)
     }
 
+    static func resolvedTree(_ root:String,ref:String)->String? {
+        guard let result=runGit(cwd:root,args:["rev-parse","--verify","--end-of-options",ref+"^{tree}"]),
+              result.code==0,!result.truncated else{return nil}
+        let tree=result.stdout.trimmingCharacters(in:.whitespacesAndNewlines)
+        return tree.isEmpty ? nil:tree
+    }
+
     static func loadChanges(_ root:String,baseRef:String?=nil,vmRelaxed:Bool=false)->[GitChangeFile] {
         let isBlocked:(String)->Bool = vmRelaxed ? FileLinkResolver.isCoreProtected : FileLinkResolver.isSensitive
         let origin=URL(fileURLWithPath:root).standardizedFileURL.resolvingSymlinksInPath().path
         guard let identity=Coordinator.repositoryIdentity(origin),
               let status=records(root,["status","--porcelain=v1","-z","-uall"]) else{return []}
-        let base=baseRef.flatMap{$0.isEmpty ? nil:$0}
-        if let base,runGit(cwd:root,args:["rev-parse","--verify","--end-of-options",base+"^{tree}"])?.code != 0 {return []}
+        var base:String?
+        if let ref=baseRef,!ref.isEmpty {
+            guard let tree=resolvedTree(root,ref:ref) else{return []}
+            base=tree
+        }
         var counts:[String:(Int,Int)]=[:]
         let sources=base.map{[[$0]]} ?? [[],["--cached"]]
         for source in sources {
@@ -304,10 +314,11 @@ enum GitDiffHelper {
             let lines=text.components(separatedBy:"\n").prefix(200)
             return "+++ \(file.path) (新增未跟踪文件)\n" + lines.map{"+\($0)"}.joined(separator:"\n")
         }
-        let targetRef:String = {
-            if let b=baseRef,!b.isEmpty,let chk=runGit(cwd:root,args:["rev-parse","--verify",b]),chk.code==0 {return b}
-            return "HEAD"
-        }()
+        var targetRef="HEAD"
+        if let ref=baseRef,!ref.isEmpty {
+            guard let tree=resolvedTree(root,ref:ref) else{return "（无法读取原始基线，请核对仓库状态）"}
+            targetRef=tree
+        }
         let paths=[file.oldPath,file.path].compactMap{$0}
         let args=["--literal-pathspecs","diff","-M"]
         let head=runGit(cwd:root,args:args+[targetRef,"--"]+paths)

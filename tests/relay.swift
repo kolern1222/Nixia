@@ -1428,6 +1428,12 @@ defer{Coordinator.removeIsolatedWorktree(repoRoot:v481Repo.path,worktreePath:v48
 try "committed-in-wt\n".write(to:URL(fileURLWithPath:v481WT).appendingPathComponent("app.txt"),atomically:true,encoding:.utf8)
 assert(gitWT(v481WT,["add","app.txt"]).code==0)
 assert(gitWT(v481WT,["commit","-m","wt commit"]).code==0)
+do {
+    let missing=Coordinator.performApplyWorktree(repoRoot:v481Repo.path,worktreePath:v481WT,baseRef:"missing-v481")
+    assert(!missing.ok && missing.banner.contains("基线"))
+    let original=try String(contentsOf:v481Repo.appendingPathComponent("app.txt"),encoding:.utf8)
+    assert(original=="v0\n")
+}
 let applyCommitRes=Coordinator.performApplyWorktree(repoRoot:v481Repo.path,worktreePath:v481WT,baseRef:v481Base)
 assert(applyCommitRes.ok && applyCommitRes.trackedFiles == 1)
 let appAfter=try String(contentsOf:v481Repo.appendingPathComponent("app.txt"),encoding:.utf8)
