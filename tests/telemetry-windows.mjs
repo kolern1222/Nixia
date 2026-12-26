@@ -15,6 +15,7 @@ try {
     const payload={type:'token_count',info:{total_token_usage:{input_tokens:total,total_tokens:total}}}
     fs.writeFileSync(path.join(dir,age+'.jsonl'),JSON.stringify({type:'event_msg',payload,timestamp:day.toISOString()})+'\n')
   }
+  fs.appendFileSync(path.join(dir,'0.jsonl'),'null\n{\n[]\n{}\n')
   const show=(file,days)=>JSON.parse(execFileSync(process.execPath,[file,'daily','--codex-home',home,'--days',String(days)],{env:{HOME:home},encoding:'utf8'}))
   for(const count of [7,14,30,126]){
     const daily=show('scripts/telemetry.mjs',count)

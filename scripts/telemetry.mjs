@@ -234,6 +234,7 @@ export function parseRolloutFile(fileInfo, nowMs = Date.now()) {
       continue;
     }
 
+    if (!obj || typeof obj !== "object" || Array.isArray(obj)) continue;
     const tsMs = obj.timestamp ? Date.parse(obj.timestamp) : NaN;
     const validTsMs = Number.isFinite(tsMs) ? tsMs : fileInfo.mtimeMs;
     const t = obj.type;
