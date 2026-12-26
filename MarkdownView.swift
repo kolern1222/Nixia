@@ -223,7 +223,8 @@ private struct MarkdownTableView:View {
                     }
                     .background(oatColor(0xf6ebdd))
 
-                    ForEach(Array(rows.enumerated()),id:\.offset){ri,row in
+                    ForEach(rows.indices,id:\.self){ri in
+                        let row=rows[ri]
                         Rectangle().fill(oatColor(0xe6d3be)).frame(height:0.5)
                         HStack(alignment:.top,spacing:0){
                             ForEach(0..<colCount,id:\.self){ci in
@@ -305,7 +306,8 @@ struct MarkdownTextView:View {
     var body:some View {
         let items=isStreaming ? stream.blocks(text):MarkdownParser.blocks(text)
         VStack(alignment:.leading,spacing:6){
-            ForEach(Array(items.enumerated()),id:\.offset){idx,block in
+            ForEach(items.indices,id:\.self){idx in
+                let block=items[idx]
                 let isLast = isStreaming && idx == items.count - 1
                 switch block {
                 case .heading(let level,let content):

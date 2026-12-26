@@ -214,7 +214,8 @@ struct WorkbenchPane:View {
                 ScrollView([.vertical,.horizontal]){
                     let diffLines=controller.selectedDiffLines
                     LazyVStack(alignment:.leading,spacing:0){
-                        ForEach(Array(diffLines.enumerated()),id:\.offset){_,dl in
+                        ForEach(diffLines.indices,id:\.self){index in
+                            let dl=diffLines[index]
                             let bg:Color = dl.hasPrefix("+++") || dl.hasPrefix("---") ? oatColor(0xf5eee4)
                                 : dl.hasPrefix("@@") ? oatColor(0xf1e8de)
                                 : dl.hasPrefix("+") ? sage.opacity(0.13)
@@ -329,7 +330,9 @@ struct WorkbenchPane:View {
                     ScrollViewReader{proxy in
                         ScrollView([.vertical,.horizontal]){
                             LazyVStack(alignment:.leading,spacing:0){
-                                ForEach(Array(controller.previewLines.enumerated()),id:\.offset){idx,line in
+                                let lines=controller.previewLines
+                                ForEach(lines.indices,id:\.self){idx in
+                                    let line=lines[idx]
                                     let lineNo=idx+1
                                     let highlighted=controller.highlightRange?.contains(lineNo) == true
                                     HStack(alignment:.firstTextBaseline,spacing:10){
