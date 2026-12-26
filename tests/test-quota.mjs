@@ -7,7 +7,7 @@ const oldHome=process.env.HOME
 process.env.HOME=root
 try {
   const {Quotas,parseAGY,parseCodex,runSerializedHeavy,memoryPressureCheck}=await import('../quota.mjs')
-  const {recordUsage,usageToday,statisticsFile}=await import('../ds-usage.mjs')
+  const {recordUsage,usageToday,statisticsFile,reserveUsage}=await import('../ds-usage.mjs')
   const {getBalance,deepSeek}=await import('../deepseek.mjs')
   const now=Date.now(),reset=now+500000
   const item=(used,windowDurationMins)=>({usedPercent:used,windowDurationMins,resetsAt:reset/1000})
@@ -90,6 +90,17 @@ try {
   assert.equal(pair.filter(x=>x.text==='ok').length,1)
   assert.equal(usageToday().total,before+9)
   assert.equal((await deepSeek('test','off',[],false,'chat',before+10)).text,'ok')
+  let duringCallback
+  const dailyLimit=usageToday().total+10
+  const settled=await deepSeek('settle','off',[],false,'chat',dailyLimit,undefined,undefined,{
+    onDelta(){
+      duringCallback=reserveUsage(dailyLimit,1)
+      duringCallback.release?.()
+    }
+  })
+  assert.equal(settled.text,'ok')
+  assert.equal(duringCallback.error,undefined)
+  assert.equal(usageToday().total,dailyLimit-1)
   global.fetch=()=>{throw Error('unexpected request')}
   // v456 回归：磁盘水合、串行重型队列、内存压力守卫、本地 Codex 额度跳过冗余探测
   const hydrateFile=path.join(root,'shared-quota-test.json')

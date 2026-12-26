@@ -226,7 +226,7 @@ export function serializeToolResult(toolResult,cap=24000){
   return JSON.stringify(wrap)
 }
 
-async function singleRound(body,key,wantStream,recommend,lane,options){
+async function singleRound(body,key,wantStream,recommend,lane,options,saveUsage){
   const idleMs=recommend ? 15000 : 120000
   const ctrl=new AbortController()
   let timedOut=false
@@ -307,7 +307,7 @@ async function singleRound(body,key,wantStream,recommend,lane,options){
           return {error:'DeepSeek 流式连接提前中断，本轮未完成。',usage}
         }
         throw error
-      }finally{recordUsage(usage,lane)}
+      }finally{saveUsage(usage,lane)}
       const toolCalls = [...toolMap.entries()].sort((a,b)=>a[0]-b[0]).map(([,v])=>v).filter(v=>v.function.name)
       if (!sawDone && !finishReason) {
         if (toolCalls.length > 0) {
@@ -319,7 +319,7 @@ async function singleRound(body,key,wantStream,recommend,lane,options){
       return {full,reasoning,cut,finishReason,toolCalls,usage,streamed:true}
     }
     const data = await response.json()
-    recordUsage(data.usage, recommend ? 'recommend' : lane)
+    saveUsage(data.usage, recommend ? 'recommend' : lane)
     const item = data.choices?.[0]
     const msg = item?.message || {}
     const toolCalls = Array.isArray(msg.tool_calls) ? msg.tool_calls : []
@@ -414,7 +414,7 @@ export async function deepSeek(question, effort, history=[], recommend=false, la
         : null
       if(reservation?.error)return reservation
       let r
-      try{r=await singleRound(body,key,wantStream,recommend,lane,options)}
+      try{r=await singleRound(body,key,wantStream,recommend,lane,options,reservation?.settle ?? recordUsage)}
       finally{reservation?.release()}
       addUsage(r.usage)
       if(r.usage && options.onUsage)options.onUsage(finalUsage())

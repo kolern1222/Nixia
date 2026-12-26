@@ -9,6 +9,10 @@ export function statisticsFile(){
 function integer(n){return Number.isSafeInteger(n)&&n>=0?n:0}
 const dateKey=when=>when.toLocaleDateString('sv-SE')
 export function recordUsage(usage,lane,when=new Date()){
+  return storeUsage(usage,lane,when)
+}
+
+function storeUsage(usage,lane,when,removePending){
   // 仅按本机自然日汇总 Token 计数，绝不落盘提问、回复、密钥或账户余额。
   if(!['chat','relay','recommend','brain'].includes(lane))return
   const input=integer(usage?.prompt_tokens),output=integer(usage?.completion_tokens)
@@ -17,9 +21,14 @@ export function recordUsage(usage,lane,when=new Date()){
   let db
   try {
     db=openLedger()
+    if(removePending)db.exec('BEGIN IMMEDIATE')
     db.prepare(`INSERT INTO usage VALUES(?,?,1,?,?,?,?)
       ON CONFLICT(day,lane) DO UPDATE SET calls=calls+1,input=input+excluded.input,output=output+excluded.output,total=total+excluded.total,missing=missing+excluded.missing`)
       .run(dateKey(when),lane,input,output,total,total ? 0:1)
+    if(removePending){
+      removePending(db)
+      db.exec('COMMIT')
+    }
     return true
   } catch {
     try{fs.writeFileSync(file+'.incomplete',dateKey(when),{mode:0o600})}catch{}
@@ -85,15 +94,24 @@ export function reserveUsage(daily,estimate){
     }
     const id=db.prepare('INSERT INTO pending_usage(day,pid,amount) VALUES(?,?,?)').run(day,process.pid,estimate).lastInsertRowid
     db.exec('COMMIT')
-    return {release(){
-      let connection
-      try{
-        connection=new DatabaseSync(file)
-        connection.exec('PRAGMA busy_timeout=1500')
-        connection.prepare('DELETE FROM pending_usage WHERE id=? AND pid=? AND day=?').run(id,process.pid,day)
-      }catch{ /* A later guard reaps departed owners. */ }
-      finally{connection?.close()}
-    }}
+    let settled=false
+    const removePending=connection=>connection.prepare('DELETE FROM pending_usage WHERE id=? AND pid=? AND day=?').run(id,process.pid,day)
+    return {
+      settle(usage,lane){
+        if(!settled)settled=storeUsage(usage,lane,new Date(),removePending)===true
+      },
+      release(){
+      if(settled)return
+        let connection
+        try{
+          connection=new DatabaseSync(file)
+          connection.exec('PRAGMA busy_timeout=1500')
+          removePending(connection)
+          settled=true
+        }catch{ /* A later guard reaps departed owners. */ }
+        finally{connection?.close()}
+      }
+    }
   }catch{return {error:'暂时读不到本机 Token 统计，未发送请求。'}}
   finally{db?.close()}
 }
