@@ -58,14 +58,17 @@ function loadScanCache(){
     const parsed=JSON.parse(fs.readFileSync(scanCacheFile,'utf8'))
     if(!parsed || parsed.version!==2 || !parsed.entries || typeof parsed.entries!=='object')return
     for(const [filePath,entry] of Object.entries(parsed.entries)){
-      if(!entry || typeof entry!=='object' || !Number.isFinite(entry.size) || !Number.isFinite(entry.time))continue
+      if(!entry || !Number.isFinite(entry.time) ||
+         ![entry.size,entry.offset,entry.total,entry.start,entry.delta].every(n=>Number.isSafeInteger(n)&&n>=0) ||
+         entry.offset>entry.size || !entry.daily || typeof entry.daily!=='object' || Array.isArray(entry.daily) ||
+         !Object.entries(entry.daily).every(([key,n])=>/^\d{4}-\d{2}-\d{2}$/.test(key)&&Number.isSafeInteger(n)&&n>=0))continue
       states.set(filePath,{
         identity:entry.identity,
-        offset:Number(entry.offset)||0,
+        offset:entry.offset,
         size:entry.size,
         time:entry.time,
-        total:Number(entry.total)||0,
-        daily:entry.daily && typeof entry.daily==='object'?entry.daily:{},
+        total:entry.total,
+        daily:entry.daily,
         start:Number(entry.start)||0,
         done:Number(entry.done)||0,
         delta:Number(entry.delta)||0,

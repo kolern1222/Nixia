@@ -50,5 +50,14 @@ try{
   fs.appendFileSync(recent,JSON.stringify(delayed)+'\n')
   assert.equal(snap().history.at(-1),65)
   assert.equal(snap().ctx,14)
+  const cacheFile=path.join(home,'Library/Application Support/NixiaPublic/session-scan-cache.json')
+  const cache=JSON.parse(fs.readFileSync(cacheFile,'utf8'))
+  const record=cache.entries[recent]
+  record.offset=record.size+1
+  record.daily[Object.keys(record.daily)[0]]='broken'
+  fs.writeFileSync(cacheFile,JSON.stringify(cache))
+  assert.equal(snap().history.at(-1),65)
+  fs.appendFileSync(recent,line(66,30))
+  assert.equal(snap().history.at(-1),76)
   console.log('Monitor partial JSONL, append, restart and shrink OK')
 }finally{fs.rmSync(home,{recursive:true,force:true})}
