@@ -23,4 +23,7 @@ try {
     assert.equal(daily.summary14d.total,10)
     assert.equal(daily.summary30d.total,18)
   }
+  const copy=path.join(home,'夜间 #1.mjs')
+  fs.copyFileSync('scripts/telemetry.mjs',copy)
+  assert.equal(show(copy,7).summary30d.total,18)
 }finally{fs.rmSync(home,{recursive:true,force:true})}
