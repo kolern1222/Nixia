@@ -143,10 +143,11 @@ extension Coordinator {
         guard let data=line.data(using:.utf8) else{return}
         if let attrs=try? fm.attributesOfItem(atPath:fileURL.path),
            let size=(attrs[.size] as? NSNumber)?.intValue,size>262_144,
-           let existing=try? Data(contentsOf:fileURL) {
-            let trimmed=existing.suffix(131_072)+data
-            try? trimmed.write(to:fileURL,options:.atomic)
-            return
+           let existing=BoundedFile.tail(fileURL,limit:131_072) {
+            do {
+                try (existing+data).write(to:fileURL,options:.atomic)
+                return
+            } catch { /* Fall through to append if rotation failed. */ }
         }
         if fm.fileExists(atPath:fileURL.path),let fh=try? FileHandle(forWritingTo:fileURL) {
             _ = try? fh.seekToEnd()

@@ -19,6 +19,23 @@ enum BoundedFile {
         }catch{return nil}
     }
 
+    static func tail(_ url:URL,limit:Int)->Data? {
+        guard limit>=0,let handle=try? FileHandle(forReadingFrom:url) else{return nil}
+        defer {try? handle.close()}
+        do {
+            let end=try handle.seekToEnd()
+            let count=min(end,UInt64(limit))
+            try handle.seek(toOffset:end-count)
+            var data=Data()
+            while data.count<Int(count) {
+                let size=min(chunkSize,Int(count)-data.count)
+                guard let chunk=try handle.read(upToCount:size),!chunk.isEmpty else{return nil}
+                data.append(chunk)
+            }
+            return data
+        }catch{return nil}
+    }
+
     static func identical(_ lhs:URL,_ rhs:URL)->Bool {
         guard let a=try? FileHandle(forReadingFrom:lhs) else{return false}
         defer {try? a.close()}

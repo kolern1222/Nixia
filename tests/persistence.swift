@@ -356,6 +356,9 @@ do {
     assert(BoundedFile.identical(a,b))
     try (bytes+Data([1])).write(to:b)
     assert(!BoundedFile.identical(a,b))
+    assert(BoundedFile.tail(a,limit:0)==Data())
+    assert(BoundedFile.tail(b,limit:2)==Data([65,1]))
+    assert(BoundedFile.tail(b,limit:131072)==bytes+Data([1]))
     let item=GitChangeFile(path:b.lastPathComponent,status:"U",added:0,deleted:0,isUntracked:true)
     assert(GitDiffHelper.loadDiff(directory.path,file:item).contains("64 KB"))
 }
