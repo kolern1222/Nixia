@@ -122,6 +122,20 @@ try {
     assert.equal(reply.text,'ok')
     assert(cancelled)
   }
+  {
+    const {usageToday}=await import('../ds-usage.mjs')
+    const before=usageToday()
+    let latest
+    global.fetch=async()=>({ok:true,headers:new Headers({'content-type':'text/event-stream'}),body:(async function*(){
+      yield 'data: {"choices":[{"delta":{"content":"part"}}],"usage":{"prompt_tokens":11,"completion_tokens":2}}\n\n'
+      throw Error('socket closed')
+    })()})
+    const r=await deepSeek('lost','off',[],false,'relay',0,'deepseek-flash',undefined,{onDelta(){},onUsage:u=>latest=u})
+    assert(r.error)
+    assert.equal(usageToday().total,before.total+13)
+    assert.equal(usageToday().calls,before.calls+1)
+    assert.equal(latest.input,11)
+  }
   // v42 DeepSeek local read-only tool loop test
   {
     let step=0

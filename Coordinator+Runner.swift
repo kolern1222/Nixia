@@ -548,6 +548,9 @@ extension Coordinator {
                 }()
                 buf.text+=delta
             }
+            if event.done != true,updated.plan.runner == .deepseek,let usage=event.usage {
+                updated.usage=usage
+            }
             if event.done==true {
                 syncLiveBuffer(stepId,into:&updated)
                 if let priorUsage=preResumeUsage.removeValue(forKey:stepId) {

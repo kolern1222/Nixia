@@ -478,6 +478,7 @@ export async function run(input,emit,transport=connect,signal,internal=false,sha
       system:systemPrompt,
       maxOutputChars:outputCap,
       onDelta: chunk => emit({delta: chunk}),
+      onUsage: usage => emit({usage}),
       onActivity: () => onActivity?.()
     }
     if(canRead){

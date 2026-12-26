@@ -286,27 +286,33 @@ async function singleRound(body,key,wantStream,recommend,lane,options){
           }
         }
       }
-      streaming: for await (const rawChunk of response.body) {
-        resetIdle()
-        options.onActivity?.()
-        buf += typeof rawChunk === 'string' ? rawChunk : decoder.decode(rawChunk, {stream:true})
-        let nl
-        while ((nl = buf.indexOf('\n')) >= 0) {
-          const line = buf.slice(0, nl)
-          buf = buf.slice(nl + 1)
-          processLine(line)
-          if(sawDone)break streaming
+      try{
+        streaming: for await (const rawChunk of response.body) {
+          resetIdle()
+          options.onActivity?.()
+          buf += typeof rawChunk === 'string' ? rawChunk : decoder.decode(rawChunk, {stream:true})
+          let nl
+          while ((nl = buf.indexOf('\n')) >= 0) {
+            const line = buf.slice(0, nl)
+            buf = buf.slice(nl + 1)
+            processLine(line)
+            if(sawDone)break streaming
+          }
         }
-      }
-      buf += decoder.decode()
-      if (!sawDone && buf.trim()) processLine(buf)
-      recordUsage(usage, lane)
+        buf += decoder.decode()
+        if (!sawDone && buf.trim()) processLine(buf)
+      }catch(error){
+        if(!timedOut && !options.signal?.aborted){
+          return {error:'DeepSeek 流式连接提前中断，本轮未完成。',usage}
+        }
+        throw error
+      }finally{recordUsage(usage,lane)}
       const toolCalls = [...toolMap.entries()].sort((a,b)=>a[0]-b[0]).map(([,v])=>v).filter(v=>v.function.name)
       if (!sawDone && !finishReason) {
         if (toolCalls.length > 0) {
-          return {error:'DeepSeek 流式连接提前中断（工具调用不完整），未执行残缺工具，请重试。'}
+          return {error:'DeepSeek 流式连接提前中断（工具调用不完整），未执行残缺工具，请重试。',usage}
         }
-        if (!full.trim()) return {error:'DeepSeek 流式连接提前中断，请重试。'}
+        if (!full.trim()) return {error:'DeepSeek 流式连接提前中断，请重试。',usage}
         return {error:'DeepSeek 流式响应提前中断，已保留收到的部分正文，本轮未完成。',usage}
       }
       return {full,reasoning,cut,finishReason,toolCalls,usage,streamed:true}
