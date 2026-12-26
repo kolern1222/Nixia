@@ -185,16 +185,42 @@ enum MarkdownParser {
         return parseBlocks(raw)
     }
 
-    private static func parseBlocks(_ raw:String)->[MarkdownBlock] {
+    // Only freeze boundaries the block parser has actually consumed. A blank
+    // line inside a fenced block, for example, is not a paragraph boundary.
+    final class Stream {
+        private var prefix=""
+        private var stable=[MarkdownBlock]()
+        func reset(){
+            prefix=""
+            stable=[]
+        }
+        func blocks(_ raw:String)->[MarkdownBlock] {
+            if !raw.utf8.starts(with:prefix.utf8) {reset()}
+            let tail=String(decoding:raw.utf8.dropFirst(prefix.utf8.count),as:UTF8.self)
+            if tail.utf8.contains(13) {return stable+parseBlocks(tail)}
+            var boundary=(bytes:0,count:0)
+            let parsed=parseBlocks(tail){bytes,count in boundary=(bytes,count)}
+            let result=stable+parsed
+            if boundary.bytes>0 {
+                prefix+=String(decoding:tail.utf8.prefix(boundary.bytes),as:UTF8.self)
+                stable.append(contentsOf:parsed.prefix(boundary.count))
+            }
+            return result
+        }
+    }
+
+    private static func parseBlocks(_ raw:String,checkpoint:((Int,Int)->Void)?=nil)->[MarkdownBlock] {
         let normalized=raw.replacingOccurrences(of:"\r\n",with:"\n").replacingOccurrences(of:"\r",with:"\n")
         let lines=normalized.components(separatedBy:"\n")
         var result:[MarkdownBlock]=[]
+        var stableLine=0,stableCount=0
         var i=0
         while i<lines.count {
             let line=lines[i]
             let trimmed=line.trimmingCharacters(in:.whitespaces)
             if trimmed.isEmpty {
                 i+=1
+                if i<lines.count {stableLine=i;stableCount=result.count}
                 continue
             }
             if let fence=parseFenceOpen(line) {
@@ -203,6 +229,7 @@ enum MarkdownParser {
                 while i<lines.count {
                     if isFenceClose(lines[i],marker:fence.marker,minCount:fence.count) {
                         i+=1
+                        if i<lines.count {stableLine=i;stableCount=result.count+1}
                         break
                     }
                     codeLines.append(lines[i])
@@ -256,6 +283,9 @@ enum MarkdownParser {
                 i+=1
             }
             result.append(.paragraph(text:para.joined(separator:"\n")))
+        }
+        if let checkpoint,stableLine>0 {
+            checkpoint(lines.prefix(stableLine).reduce(0){$0+$1.utf8.count+1},stableCount)
         }
         return result
     }
@@ -993,6 +1023,7 @@ private struct MarkdownTableView:View {
 }
 
 struct MarkdownTextView:View {
+    @State private var stream=MarkdownParser.Stream()
     let text:String
     var fontSize:CGFloat=13
     var lineSpacing:CGFloat=4
@@ -1036,7 +1067,7 @@ struct MarkdownTextView:View {
     }
 
     var body:some View {
-        let items=MarkdownParser.blocks(text,useCache:!isStreaming)
+        let items=isStreaming ? stream.blocks(text):MarkdownParser.blocks(text)
         VStack(alignment:.leading,spacing:6){
             ForEach(Array(items.enumerated()),id:\.offset){idx,block in
                 let isLast = isStreaming && idx == items.count - 1
@@ -1091,5 +1122,6 @@ struct MarkdownTextView:View {
         }
         .textSelection(.enabled)
         .frame(maxWidth:.infinity,alignment:.leading)
+        .onChange(of:isStreaming){_,running in if !running {stream.reset()}}
     }
 }

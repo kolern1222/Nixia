@@ -1884,3 +1884,14 @@ for i in 1...201 {
     Coordinator.upsertToolTrace(ToolTrace(id:String(i),kind:"command",title:"test",status:"done"),into:&recentTraceWindow)
 }
 assert(recentTraceWindow.count==160 && recentTraceWindow.first?.id=="42" && recentTraceWindow.last?.id=="201")
+
+do {
+    let stream=MarkdownParser.Stream()
+    for sample in ["标题\n\n段落\n\n~~~swift\nlet a=1\n\nlet b=2\n~~~\n尾", "a|b\n--|--\n1|2\n\n> q\n> r\n\n# h", "a\r\n\r\nb", "😀\n\n中\n\n改"] {
+        var partial=""
+        for ch in sample {
+            partial.append(ch)
+            assert(stream.blocks(partial)==MarkdownParser.blocks(partial,useCache:false))
+        }
+    }
+}
