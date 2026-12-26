@@ -1767,6 +1767,7 @@ assert(gitWT(rRepo.path,["mv","old.txt","new.txt"]).code==0)
 let rChanges=GitDiffHelper.loadChanges(rRepo.path)
 let rFile=rChanges.first(where:{$0.status=="R" && $0.path=="new.txt"})!
 assert(rFile.oldPath == "old.txt")
+assert(GitDiffHelper.loadDiff(rRepo.path,file:rFile).contains("rename from old.txt"))
 assert(GitDiffHelper.revertFile(rRepo.path,file:rFile))
 assert(FileManager.default.fileExists(atPath:rRepo.appendingPathComponent("old.txt").path))
 assert(!FileManager.default.fileExists(atPath:rRepo.appendingPathComponent("new.txt").path))
