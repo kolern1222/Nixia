@@ -383,6 +383,10 @@ export function parseRolloutFile(fileInfo, nowMs = Date.now()) {
 
 export function getDailyTokens(options = {}) {
   const codexHome = resolveCodexHome(options.codexHome);
+  return aggregateDays(options, codexHome, listSessionFiles(codexHome));
+}
+
+function aggregateDays(options, codexHome, files, recent) {
   const days = Math.max(7, Math.min(365, Number(options.days) || 126));
   const nowMs = Number(options.nowMs) || Date.now();
   const tzOffsetMin = new Date(nowMs).getTimezoneOffset();
@@ -394,7 +398,6 @@ export function getDailyTokens(options = {}) {
       ? cache.entries
       : {};
 
-  const files = listSessionFiles(codexHome);
   const nextEntries = {};
   let cacheDirty = false;
 
@@ -407,7 +410,7 @@ export function getDailyTokens(options = {}) {
       dailyMap = cached.daily;
       nextEntries[fi.path] = cached;
     } else {
-      const parsed = parseRolloutFile(fi, nowMs);
+      const parsed = recent?.get(fi) ?? parseRolloutFile(fi, nowMs);
       dailyMap = parsed.daily;
       if (!parsed.readFailed) nextEntries[fi.path] = { identity: fi.identity, size: fi.size, mtimeMs: fi.mtimeMs, daily: dailyMap };
       cacheDirty = true;
@@ -500,9 +503,11 @@ export function getSnapshot(options = {}) {
   let latestRateLimitsTs = 0;
 
   const recentSessions = [];
+  const recent = new Map();
   const limit = Math.min(files.length, 10);
   for (let i = 0; i < limit; i++) {
     const parsed = parseRolloutFile(files[i], nowMs);
+    recent.set(files[i], parsed);
     const meta = indexMap.get(parsed.id);
     const title = (meta && meta.threadName) || parsed.projectName || parsed.id.slice(0, 8);
     if (!active) {
@@ -527,7 +532,7 @@ export function getSnapshot(options = {}) {
   }
 
   const quota = normalizeRateLimits(latestRateLimits, latestRateLimitsTs, nowMs);
-  const daily = getDailyTokens({ codexHome, days: 7, nowMs, persistCache: options.persistCache });
+  const daily = aggregateDays({ days: 7, nowMs, persistCache: options.persistCache }, codexHome, files, recent);
   const latestActMs = active ? Math.max(active.mtimeMs || 0, active.lastEventMs || 0) : 0;
   const idleMinutes = active ? Math.max(0, Math.round((nowMs - latestActMs) / 60000)) : 999;
 
