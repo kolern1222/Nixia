@@ -149,7 +149,7 @@ export class Quotas {
         if(now-entry.stamp>=6*3600*1000)continue
         const five=validCachedWindow(entry.five)
         const week=validCachedWindow(entry.week)
-        if(!five && !week)continue
+        if(!valid({five,week},now))continue
         this.records[key]={...(five?{five}:{}),...(week?{week}:{}),stamp:entry.stamp}
         if(now-entry.stamp<300000)this.attempts[key]=entry.stamp
         loaded=true

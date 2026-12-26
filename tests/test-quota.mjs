@@ -129,6 +129,17 @@ try {
   assert.equal(hCalls,0)
   await qh.refresh('ds',false,()=>{})
   assert.equal(hCalls,1)
+  const staleFile=path.join(root,'expired.json')
+  fs.writeFileSync(staleFile,JSON.stringify({version:1,
+    codex:{stamp:hNow-2000,five:{value:5,until:hNow-1000}},
+    gemini:{stamp:hNow-2000,five:{value:8,until:hNow-1000},week:{value:60,until:0}}
+  }),{mode:0o600})
+  let expiredCalls=0
+  const restart=new Quotas({codex:async()=>{expiredCalls++;return codex}})
+  assert.equal(restart.hydrate(staleFile,hNow),true)
+  assert.equal(restart.snapshot({},hNow).gemini.week.value,60)
+  await restart.refresh('codex',false,()=>{})
+  assert.equal(expiredCalls,1)
   // 串行重型队列：并发上限严格为 1
   let activeHeavy=0,maxHeavy=0
   await Promise.all([0,1,2].map(()=>runSerializedHeavy(async()=>{
