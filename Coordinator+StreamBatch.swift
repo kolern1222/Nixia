@@ -2,6 +2,13 @@ import Foundation
 
 extension Coordinator {
     final class StreamBatch {
+        // Called only on the reader queue. Timers retain the previous batch.
+        static func rotate(_ active:inout StreamBatch)->StreamBatch {
+            let previous=active
+            active=StreamBatch()
+            return previous
+        }
+
         private let lock=NSLock()
         private var phase:String?
         private var textDelta=""

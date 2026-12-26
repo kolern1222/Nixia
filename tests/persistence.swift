@@ -441,3 +441,15 @@ do {
     assert(result.textDelta.count==500 && result.stageDeltas[0].1.count==500)
     assert(result.fileReads==["file"] && batch.drain()==nil)
 }
+
+do {
+    var current=Coordinator.StreamBatch()
+    _=current.append(phase:nil,textDelta:"old",stageId:"plan",stageDelta:"A",fileRead:nil,toolEvent:nil)
+    let prior=Coordinator.StreamBatch.rotate(&current)
+    _=current.append(phase:nil,textDelta:"new",stageId:"plan",stageDelta:"B",fileRead:nil,toolEvent:nil)
+    let first=prior.drain()!
+    assert(first.textDelta=="old" && first.stageDeltas.first?.1=="A")
+    assert(prior.drain()==nil)
+    let second=current.drain()!
+    assert(second.textDelta=="new" && second.stageDeltas.first?.1=="B")
+}

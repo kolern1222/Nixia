@@ -239,16 +239,16 @@ extension Coordinator {
             }
             errGroup.leave()
         }
-        let batch=StreamBatch()
         DispatchQueue.global(qos:.userInitiated).async{
             do{let payload=try JSONEncoder().encode(request);try input.fileHandleForWriting.write(contentsOf:payload)}catch{}
             try? input.fileHandleForWriting.close()
             var buffer=Data()
             let file=out.fileHandleForReading
-            let scheduleFlush={
+            var batch=StreamBatch()
+            let scheduleFlush:(StreamBatch)->Void={ scheduled in
                 DispatchQueue.main.asyncAfter(deadline:.now()+0.12){
                     guard self.runningTickets[stepId]==id && !self.stoppingSteps.contains(stepId) else{return}
-                    if let snap=batch.drain() {self.receiveStepBatch(stepId,snap)}
+                    if let snap=scheduled.drain() {self.receiveStepBatch(stepId,snap)}
                 }
             }
             while true {
@@ -268,13 +268,13 @@ extension Coordinator {
                                 fileRead:event.fileRead?.path,
                                 toolEvent:event.toolEvent
                             )
-                            if needTimer {scheduleFlush()}
+                            if needTimer {scheduleFlush(batch)}
                         } else {
+                            let previous=StreamBatch.rotate(&batch)
                             DispatchQueue.main.async{
-                                if self.runningTickets[stepId]==id && !self.stoppingSteps.contains(stepId) {
-                                    if let pending=batch.drain() {self.receiveStepBatch(stepId,pending)}
-                                    self.receiveStep(stepId,event)
-                                }
+                                guard self.runningTickets[stepId]==id else{return}
+                                if let pending=previous.drain() {self.receiveStepBatch(stepId,pending)}
+                                if !self.stoppingSteps.contains(stepId) {self.receiveStep(stepId,event)}
                             }
                         }
                     }
@@ -291,9 +291,10 @@ extension Coordinator {
                 .map{String($0).trimmingCharacters(in:.whitespacesAndNewlines)}
                 .last(where:{!$0.isEmpty})
                 .map{String($0.prefix(140))} ?? ""
+            let finalBatch=batch
             DispatchQueue.main.async{
                 if self.runningTickets[stepId]==id {
-                    if let tail=batch.drain() {self.receiveStepBatch(stepId,tail)}
+                    if let tail=finalBatch.drain() {self.receiveStepBatch(stepId,tail)}
                     if self.stoppingSteps.remove(stepId) != nil {
                         self.completeStep(stepId,status:.stopped,message:"本地连接进程已退出。已发出的请求可能计费，请核对后再决定是否重发。")
                         return
