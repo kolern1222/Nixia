@@ -1,7 +1,6 @@
 import os from 'node:os'
 import path from 'node:path'
 import fs from 'node:fs'
-import {spawn} from 'node:child_process'
 let q='', history=[]
 process.stdin.setEncoding('utf8')
 for await (const c of process.stdin){
@@ -21,26 +20,35 @@ if (provider === 'deepseek') {
   process.stdout.write(result.text || result.error)
   process.exitCode = result.error ? 3 : 0
 } else if (provider === 'codex') {
-  runCodex()
+  await runCodex()
 } else {
   process.exitCode = 2
 }
 
-function runCodex() {
+async function runCodex() {
+  const {spawnManaged,terminateGroup,stopOnParentExit}=await import('./connections.mjs')
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'nixia-')),out=path.join(dir,'answer')
 const args=['exec','--ignore-user-config','--ephemeral','--no-subagents','--sandbox','read-only','--skip-git-repo-check','-c','approval_policy="never"','-c','web_search="disabled"','-c','model_reasoning_effort="low"','--output-last-message',out]
 for(const feature of ['shell_tool','unified_exec','apps','plugins','multi_agent_v2'])args.push('--disable',feature)
 const exe='/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex'
-const p=spawn(exe,[...args,'-'],{cwd:dir,env:{HOME:os.homedir(),PATH:'/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin',LANG:'en_US.UTF-8',TMPDIR:os.tmpdir()},stdio:['pipe','ignore','ignore']})
+const p=spawnManaged(exe,[...args,'-'],{cwd:dir,env:{HOME:os.homedir(),PATH:'/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin',LANG:'en_US.UTF-8',TMPDIR:os.tmpdir()},stdio:['pipe','ignore','ignore']})
 p.stdin.on('error',()=>{})
 p.stdin.end('你是妮夏的单次问答助手。不要调用工具，不操作文件。仅回答本次提问，优先简洁中文。\n'+q)
-function stop(){p.kill('SIGTERM');setTimeout(()=>p.kill('SIGKILL'),1800).unref()}
-process.on('SIGTERM',stop)
+let stopping
+function stop(){stopping??=terminateGroup(p)}
+process.once('SIGTERM',stop)
+process.once('SIGINT',stop)
+stopOnParentExit(stop)
 const timer=setTimeout(stop,95000)
-p.on('error',()=>{process.exitCode=1})
-p.on('close',code=>{
- clearTimeout(timer)
- try{if(code===0)process.stdout.write(fs.readFileSync(out,'utf8'));else process.exitCode=1}
- finally{fs.rmSync(dir,{recursive:true,force:true})}
+p.once('error',()=>{process.exitCode=1})
+p.once('close',async code=>{
+  clearTimeout(timer)
+  const cancelled=!!stopping
+  await (stopping??=terminateGroup(p))
+  try{
+    if(code===0 && !cancelled)process.stdout.write(fs.readFileSync(out,'utf8'))
+    else process.exitCode=1
+  }catch{process.exitCode=1}
+  finally{fs.rmSync(dir,{recursive:true,force:true})}
 })
 }

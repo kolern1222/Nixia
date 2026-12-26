@@ -100,3 +100,6 @@ AGY 目录缺失时 updateCatalog('all') 已写入 Codex 却返回 false，监�
 
 ## 34 · 模型目录无文件改动时仍按时过期
 monitor 只按 stat 签名缓存，长期不改文件会永远呈现新鲜状态。统一目录时效计算，首次跨越原有 600 或 22200 秒时重新读取一次。使用临时 HOME、假时钟和 monitor stdin sync 入口复现原版超过 600 秒仍 fresh；修后 fresh→stale 正常。未改任何额度规则。
+
+## 35 · 快聊 Codex 复用进程组回收与父进程监控
+原 ask.mjs 只对组长发送 TERM/KILL，子进程可在停止后常驻。临时入口替换真实可执行文件为假 CLI 验证旧版残留。改用已有 spawnManaged 和 terminateGroup，保留所有 CLI 参数，退出前等待组清理，捕获缺失答案文件。Node 快聊正常响应、TERM、SIGKILL 和原 DeepSeek mock 通过。宿主 SIGKILL 后临时目录仍可能留存。

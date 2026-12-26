@@ -1,0 +1,52 @@
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import assert from 'node:assert/strict'
+import {spawn} from 'node:child_process'
+import {once} from 'node:events'
+import {setTimeout as sleep} from 'node:timers/promises'
+for(const signal of ['SIGTERM','SIGKILL',null]){
+  const home=fs.mkdtempSync(path.join(os.tmpdir(),'nx-ask-'))
+  const agent=path.join(home,'fake.cjs')
+  const script=path.join(home,'ask.mjs')
+  const pidFile=path.join(home,'pid')
+  let proc,worker
+  try{
+    fs.copyFileSync('connections.mjs',path.join(home,'connections.mjs'))
+    fs.writeFileSync(script,fs.readFileSync('ask.mjs','utf8').replace(/^const exe=.*$/m,'const exe='+JSON.stringify(agent)))
+    fs.writeFileSync(agent,'#!'+process.execPath+'\n'+(signal?`
+      require('node:child_process').spawn(process.execPath,['-e',
+        "process.on('SIGTERM',()=>{});require('node:fs').writeFileSync('pid',String(process.pid));setInterval(()=>{},1000)"
+      ],{cwd:__dirname,stdio:'ignore'})
+      setInterval(()=>{},1000)
+    `:`
+      const out=process.argv[process.argv.indexOf('--output-last-message')+1]
+      require('node:fs').writeFileSync(out,'ok')
+    `),{mode:0o700})
+    proc=spawn(process.execPath,[script,'codex','low','chat'],{env:{HOME:home,TMPDIR:home}})
+    const done=once(proc,'close')
+    let response=''
+    proc.stdout.on('data',b=>response+=b)
+    proc.stdin.end('test')
+    if(signal){
+      for(let i=0;i<150&&!fs.existsSync(pidFile);i++)await sleep(20)
+      worker=Number(fs.readFileSync(pidFile,'utf8'))
+      proc.kill(signal)
+      await done
+      for(let i=0;i<60;i++){
+        try{process.kill(worker,0)}catch{break}
+        await sleep(25)
+      }
+      assert.throws(()=>process.kill(worker,0),{code:'ESRCH'})
+      worker=null
+    }else{
+      assert.equal((await done)[0],0)
+      assert.equal(response,'ok')
+    }
+  }finally{
+    if(worker>1)try{process.kill(worker,'SIGKILL')}catch{}
+    if(proc && proc.exitCode===null && !proc.signalCode)proc.kill('SIGKILL')
+    fs.rmSync(home,{recursive:true,force:true})
+  }
+}
+console.log('Quick Codex chat normal, TERM and KILL cleanup OK')
