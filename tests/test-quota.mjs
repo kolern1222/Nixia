@@ -78,6 +78,19 @@ try {
     assert.match(result.error,/未发送/)
   }
   assert.equal(sent,false)
+  let inFlight=0
+  global.fetch=async()=>{
+    inFlight++
+    await new Promise(resolve=>setTimeout(resolve,30))
+    return Response.json({usage:{total_tokens:9},choices:[{message:{content:'ok'}}]})
+  }
+  const before=usageToday().total
+  const pair=await Promise.all([1,2].map(()=>deepSeek('test','off',[],false,'chat',before+1)))
+  assert.equal(inFlight,1)
+  assert.equal(pair.filter(x=>x.text==='ok').length,1)
+  assert.equal(usageToday().total,before+9)
+  assert.equal((await deepSeek('test','off',[],false,'chat',before+10)).text,'ok')
+  global.fetch=()=>{throw Error('unexpected request')}
   // v456 回归：磁盘水合、串行重型队列、内存压力守卫、本地 Codex 额度跳过冗余探测
   const hydrateFile=path.join(root,'shared-quota-test.json')
   const hNow=Date.now()

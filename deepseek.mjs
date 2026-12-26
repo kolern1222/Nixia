@@ -1,4 +1,4 @@
-import {recordUsage,usageToday} from './ds-usage.mjs'
+import {recordUsage,reserveUsage} from './ds-usage.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
@@ -383,11 +383,6 @@ export async function deepSeek(question, effort, history=[], recommend=false, la
           lastPrunedRound = round
         }
       }
-      if(Number(daily)>0){
-        const spent=usageToday()
-        if(spent.error)return {error:'暂时读不到本机 Token 统计，未发送请求。'}
-        if(spent.total>=Number(daily))return {error:'已达到妮夏今日 DeepSeek Token 保护线，未发送请求。'}
-      }
       const forceFinal = hasTools && usedTools && round === maxRounds - 1
       if (forceFinal) {
         messages.push({role:'user',content:options.json
@@ -404,7 +399,13 @@ export async function deepSeek(question, effort, history=[], recommend=false, la
         thinking: {type:recommend || effort === 'off' ? 'disabled' : 'enabled'},
         ...(recommend || !effort || effort === 'off' ? {} : {reasoning_effort:effort})
       }
-      const r = await singleRound(body,key,wantStream,recommend,lane,options)
+      const reservation=Number(daily)>0
+        ? reserveUsage(Number(daily),Buffer.byteLength(JSON.stringify(body))+body.max_tokens)
+        : null
+      if(reservation?.error)return reservation
+      let r
+      try{r=await singleRound(body,key,wantStream,recommend,lane,options)}
+      finally{reservation?.release()}
       addUsage(r.usage)
       if(r.usage && options.onUsage)options.onUsage(finalUsage())
       options.signal?.throwIfAborted()

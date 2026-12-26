@@ -16,10 +16,7 @@ export function recordUsage(usage,lane,when=new Date()){
   const file=statisticsFile()
   let db
   try {
-    fs.mkdirSync(path.dirname(file),{recursive:true,mode:0o700})
-    db=new DatabaseSync(file)
-    fs.chmodSync(file,0o600)
-    db.exec('PRAGMA busy_timeout=1500; CREATE TABLE IF NOT EXISTS usage(day TEXT, lane TEXT, calls INTEGER, input INTEGER, output INTEGER, total INTEGER, missing INTEGER, PRIMARY KEY(day,lane))')
+    db=openLedger()
     db.prepare(`INSERT INTO usage VALUES(?,?,1,?,?,?,?)
       ON CONFLICT(day,lane) DO UPDATE SET calls=calls+1,input=input+excluded.input,output=output+excluded.output,total=total+excluded.total,missing=missing+excluded.missing`)
       .run(dateKey(when),lane,input,output,total,total ? 0:1)
@@ -40,5 +37,56 @@ export function usageToday(when=new Date()){
     }
     return totals
   }catch{return {error:true}}
+  finally{db?.close()}
+}
+
+function openLedger(){
+    const file=statisticsFile()
+    fs.mkdirSync(path.dirname(file),{recursive:true,mode:0o700})
+    const db=new DatabaseSync(file)
+    try {
+    fs.chmodSync(file,0o600)
+    db.exec('PRAGMA busy_timeout=1500; CREATE TABLE IF NOT EXISTS usage(day TEXT, lane TEXT, calls INTEGER, input INTEGER, output INTEGER, total INTEGER, missing INTEGER, PRIMARY KEY(day,lane))')
+    return db
+    }catch(error){db.close();throw error}
+}
+
+// Write transactions never span network I/O. Only the existing daily guard
+// uses provisional amounts. They are excluded from the displayed totals.
+export function reserveUsage(daily,estimate){
+  const file=statisticsFile(),day=dateKey(new Date())
+  let db
+  try{
+    db=openLedger()
+    db.exec('BEGIN IMMEDIATE')
+    db.exec('CREATE TABLE IF NOT EXISTS pending_usage(id INTEGER PRIMARY KEY AUTOINCREMENT,day TEXT,pid INTEGER,amount INTEGER)')
+    db.prepare('DELETE FROM pending_usage WHERE day<>?').run(day)
+    let pending=0
+    for(const row of db.prepare('SELECT * FROM pending_usage').all()){
+      try{process.kill(row.pid,0)}catch(e){
+        if(e.code==='ESRCH'){
+          db.prepare('DELETE FROM pending_usage WHERE id=?').run(row.id)
+          continue
+        }
+      }
+      pending+=row.amount
+    }
+    const spent=db.prepare('SELECT COALESCE(SUM(total),0) AS n FROM usage WHERE day=?').get(day).n
+    if(spent+pending>=daily){
+      db.exec('COMMIT')
+      return {error:pending?'有进行中的请求占用今日 DeepSeek Token 保护线，请稍后重试，未发送请求。':'已达到妮夏今日 DeepSeek Token 保护线，未发送请求。'}
+    }
+    const id=db.prepare('INSERT INTO pending_usage(day,pid,amount) VALUES(?,?,?)').run(day,process.pid,estimate).lastInsertRowid
+    db.exec('COMMIT')
+    return {release(){
+      let connection
+      try{
+        connection=new DatabaseSync(file)
+        connection.exec('PRAGMA busy_timeout=1500')
+        connection.prepare('DELETE FROM pending_usage WHERE id=? AND pid=? AND day=?').run(id,process.pid,day)
+      }catch{ /* A later guard reaps departed owners. */ }
+      finally{connection?.close()}
+    }}
+  }catch{return {error:'暂时读不到本机 Token 统计，未发送请求。'}}
   finally{db?.close()}
 }
