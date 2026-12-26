@@ -306,14 +306,22 @@ async function singleRound(body,key,wantStream,recommend,lane,options,saveUsage)
         if (part.length < safe.length) cut = true
         if (part) { full += part; options.onDelta(part) }
       }
+      let fragment = '', malformed = false
       const processLine = rawLine => {
         const line = rawLine.trim()
+        if (!line && fragment) { malformed = true; fragment = '' }
         if (!line.startsWith('data:')) return
         const payload = line.slice(5).trim()
         if (payload === '[DONE]') { sawDone = true; return }
         if (!payload) return
         let evt
-        try { evt = JSON.parse(payload) } catch { return }
+        const data = fragment ? fragment + '\n' + payload : payload
+        try { evt = JSON.parse(data) } catch { fragment = data; return }
+        fragment = ''
+        if (!evt || typeof evt !== 'object' || Array.isArray(evt) || evt.error) {
+          malformed = true
+          return
+        }
         if (evt.usage) usage = evt.usage
         const choice = evt.choices?.[0]
         if (choice?.finish_reason) finishReason = choice.finish_reason
@@ -353,6 +361,7 @@ async function singleRound(body,key,wantStream,recommend,lane,options,saveUsage)
         }
         throw error
       }finally{saveUsage(usage,lane)}
+      if (malformed || fragment) return {error:'DeepSeek 流式响应不完整，本轮未完成，请重试。',usage}
       const toolCalls = [...toolMap.entries()].sort((a,b)=>a[0]-b[0]).map(([,v])=>v)
       if (!sawDone && !finishReason) {
         if (toolCalls.length > 0) {

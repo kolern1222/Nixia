@@ -300,6 +300,22 @@ try {
     assert.deepEqual(received,['ab'])
     assert.equal(result.text,'ab\n（长回复已截断）')
   }
+  {
+    let executed=0
+    const respond=body=>new Response(body,{headers:{'content-type':'text/event-stream'}})
+    const tool={index:0,id:'t',function:{name:'read_file',arguments:'{}'}}
+    const event=JSON.stringify({choices:[{delta:{tool_calls:[tool]},finish_reason:'tool_calls'}]})
+    global.fetch=async()=>respond(executed?'data: [DONE]\n\n':'data: {"choices":\n\ndata: '+event+'\n\ndata: [DONE]\n\n')
+    const result=await deepSeek('broken','off',[],false,'relay',0,'deepseek-flash',undefined,{
+      tools:[{type:'function',function:{name:'read_file',parameters:{type:'object'}}}],
+      onDelta:()=>{},onToolCall:async()=>{executed++;return {ok:true}}
+    })
+    assert.equal(executed,0)
+    assert.match(result.error,/不完整/)
+    global.fetch=async()=>respond('data: {"choices":\r\ndata: [{"delta":{"content":"joined"}}]}\r\n\r\ndata: [DONE]\r\n\r\n')
+    const ok=await deepSeek('joined','off',[],false,'relay',0,'deepseek-flash',undefined,{onDelta:()=>{}})
+    assert.equal(ok.text,'joined')
+  }
   // v495: premature SSE disconnect with partial tool_calls blocks execution
   {
     let executed=0
