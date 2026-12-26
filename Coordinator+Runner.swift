@@ -299,7 +299,7 @@ extension Coordinator {
                 while let index=buffer.firstIndex(of:10){
                     let json=buffer.prefix(upTo:index)
                     if let event=try? JSONDecoder().decode(HostEvent.self,from:json){
-                        let isStreamOnly = event.error==nil && event.done != true && event.stage==nil && event.payloadPreview==nil && event.inputChars==nil && event.model==nil
+                        let isStreamOnly = event.usage==nil && event.error==nil && event.done != true && event.stage==nil && event.payloadPreview==nil && event.inputChars==nil && event.model==nil
                         if isStreamOnly {
                             let needTimer=batch.append(
                                 phase:event.phase,
@@ -556,7 +556,7 @@ extension Coordinator {
                 if let priorUsage=preResumeUsage.removeValue(forKey:stepId) {
                     updated.usage=event.usage.map{Self.mergeDetailedUsage(priorUsage,$0)} ?? priorUsage
                 } else {
-                    updated.usage=event.usage
+                    updated.usage=event.usage ?? updated.usage
                 }
                 if updated.nativeScope != nil {updated.nativeSession=event.nativeSession}
                 if let finalFiles=event.filesRead,!finalFiles.isEmpty {

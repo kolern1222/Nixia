@@ -55,3 +55,6 @@ Coordinator+Runner 原 1681 行并置提交准备、进程调度、队列和导�
 
 ## 19 · 断流异常仍入账已收到的 Token，保留步骤用量
 模拟 SSE 含 usage 后抛 socket error。原实现跳过计数和 onUsage，现将计数放入 finally，并在异常时透传已获得的用量，完整和不完整工具流均不重发。agent-host 发出累计 usage，Swift 非终态按快照覆盖，终态仍沿用原汇总，避免重复累加。Node 流式异常、原工具循环、日计数与跨进程用例通过；Swift 消费端待实测。
+
+## 20 · 让独立用量事件绕过仅处理文本的批处理分支
+复核 19 发现单独 usage 事件被 isStreamOnly 判为可批处理，但 StreamBatch 不存该字段。改走完整事件分发，在 done 未附 usage 时保留已收到的统计。用伪造流运行 agent-host 的 run 入口核对 delta、usage 和失败顺序；增加 Swift mock-host 中途失败、内存和重载断言。Node 通过，Swift 测试待 macOS。

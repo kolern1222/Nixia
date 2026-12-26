@@ -135,6 +135,11 @@ try {
     assert.equal(usageToday().total,before.total+13)
     assert.equal(usageToday().calls,before.calls+1)
     assert.equal(latest.input,11)
+    const {run}=await import('../agent-host.mjs')
+    const events=[]
+    await assert.rejects(run({action:'run',kind:'deepseek',text:'cut',model:'deepseek-flash',effort:'off',workspaceMode:'off'},e=>events.push(e)),/中断/)
+    assert.equal(events.find(e=>e.delta)?.delta,'part')
+    assert.equal(events.find(e=>e.usage)?.usage.input,11)
   }
   // v42 DeepSeek local read-only tool loop test
   {

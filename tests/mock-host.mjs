@@ -71,6 +71,14 @@ if(input.kind==="brain"){
   console.log(JSON.stringify({done:true,model:"Helium · Flash",verdict:"ready",packet:"保留原来的队列入口",stageCriteria:criteria,stageProposal:revisedProposal,stages,elapsedMs:5100,text:"工程计划：保留原来的队列入口。"}))
   process.exit(0)
 }
+if(input.text==="night-usage-cut"){
+  console.log(JSON.stringify({delta:'partial'}))
+  console.log(JSON.stringify({usage:{input:11,cached:0,output:2}}))
+  console.log(JSON.stringify({error:'模拟中断'}))
+  process.exitCode=1
+  process.stdout.end(()=>process.exit(1))
+  await new Promise(()=>{})
+}
 if(input.text==="测试报错"){console.log(JSON.stringify({error:"模拟失败"}));process.exit(1)}
 if (input.action==='catalog'){
   if(input.text!=='')process.exit(1)

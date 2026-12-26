@@ -289,3 +289,15 @@ do {
     assert(report.full && report.items==aliasBackup499)
     assert(aliasBackup499["loose-local.txt"]?.verifiedData()==Data("original".utf8))
 }
+
+do {
+    let cut=Coordinator(folder:directory.appendingPathComponent("nightUsageCut"))
+    cut.newDraft(text:"night-usage-cut",via:.deepseek)
+    cut.setWorkspaceMode("off")
+    cut.submit()
+    waitForTask{!cut.busy}
+    let step=cut.job.steps.last!
+    assert(step.usage?.input==11 && step.output=="partial")
+    let stored=try cut.store!.read().first{$0.id==cut.job.id}!
+    assert(stored.steps.last?.usage==step.usage)
+}
