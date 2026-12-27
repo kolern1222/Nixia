@@ -46,9 +46,11 @@ function budget(raw,floor=20){
   const cap=raw?.rateLimitsByLimitId?.codex??raw?.rateLimits
   const primary=cap?.primary
   const weekly=cap?.secondary
-  if(weekly?.usedPercent>=100 && (!weekly.resetsAt || weekly.resetsAt>Date.now()/1000))throw new Notice('Codex 每周额度已用尽，本次未提交。')
+  const now=Date.now()
+  const active=reset=>!reset || (reset>1e12?reset:reset*1000)>now
+  if(weekly?.usedPercent>=100 && active(weekly.resetsAt))throw new Notice('Codex 每周额度已用尽，本次未提交。')
   if(primary?.usedPercent!=null && primary.usedPercent>=100-floor &&
-    (!primary.resetsAt || primary.resetsAt>Date.now()/1000))throw new Notice('Codex 剩余额度不超过 '+floor+'%，本次未提交。')
+    active(primary.resetsAt))throw new Notice('Codex 剩余额度不超过 '+floor+'%，本次未提交。')
 }
 
 export function composeWithContext(text, context, files) {

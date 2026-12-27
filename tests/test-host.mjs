@@ -1009,3 +1009,26 @@ for(const mode of ['loop','normal','cancel']){
   assert.deepEqual(cursors,mode==='cancel'?[undefined,'A']:[undefined,'A','B'])
   assert.ok(fixture.closed())
 }
+
+for(const slot of ['primary','secondary']){
+  for(const ms of [true,false]){
+    for(const expired of [true,false]){
+      const fixture=fake()
+      const resetsAt=Math.floor((Date.now()+(expired?-60000:60000))/(ms?1:1000))
+      const transport=(kind,emit,opts)=>{
+        const client=fixture.transport(kind,emit,opts)
+        const rpc=client.rpc
+        client.rpc=(method,params)=>method==='account/rateLimits/read'
+          ?Promise.resolve({rateLimits:{[slot]:{usedPercent:100,resetsAt}}})
+          :rpc(method,params)
+        return client
+      }
+      const result=run({kind:'codex',action:'run',text:'示例'},()=>{},transport)
+      if(expired)assert.equal((await result).text,'正文')
+      else await assert.rejects(result,/未提交/)
+      assert.equal(fixture.calls.includes('turn/start'),expired)
+      assert.ok(fixture.closed())
+    }
+  }
+}
+console.log('Host quota windows honor elapsed seconds and milliseconds')
