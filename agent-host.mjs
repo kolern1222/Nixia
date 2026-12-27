@@ -458,6 +458,7 @@ export async function run(input,emit,transport=connect,signal,internal=false,sha
     onActivity?.()
     codexIdleReset?.()
     if(method==='disconnected'){settle('lost');return}
+    if(!p || typeof p!=='object')return
     if(method==='nixia/file_read' && p?.path){
       recordRead(p.path,p.bytes)
       const hasRunningAcp=kind==='acp' && toolTracker.traces.some(t=>!t.id.startsWith('fs-')&&!t.id.startsWith('deny-')&&t.status==='running')
@@ -519,8 +520,9 @@ export async function run(input,emit,transport=connect,signal,internal=false,sha
       return
     }
     if(!threadId || p.threadId!==threadId)return
-    if(method==='turn/started')turnId=p.turn?.id
-    if(turnId && p.turnId && turnId!==p.turnId)return
+    const eventTurn=p.turnId || p.turn?.id
+    if(turnId && ((p.turnId && p.turnId!==turnId) || (p.turn?.id && p.turn.id!==turnId)))return
+    if(method==='turn/started' && !turnId)turnId=eventTurn
     if(method==='thread/tokenUsage/updated' && turnId && p.turnId===turnId){
       const u=p.tokenUsage?.last
       const win=p.tokenUsage?.modelContextWindow
@@ -723,7 +725,7 @@ export async function run(input,emit,transport=connect,signal,internal=false,sha
         : {type:'readOnly',networkAccess:false}
       const turnInput=[{type:'text',text:composed,text_elements:[]},...validImages.map(img=>({type:'localImage',path:img.path}))]
       const start=await client.rpc('turn/start',{threadId,input:turnInput,...(effort?{effort}:{}),sandboxPolicy:turnSandbox,approvalPolicy:'never'})
-      turnId=start?.turn?.id
+      turnId=start?.turn?.id || turnId
       const status=await Promise.race([ended,new Promise(resolve=>{
         const arm=()=>{
           if(timer)clearTimeout(timer)

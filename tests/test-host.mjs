@@ -962,3 +962,25 @@ await import('./catalog-refresh.mjs')
 }
 await import('./read-range.mjs')
 await import('./git-summary.mjs')
+
+{
+  const fixture=fake()
+  const transport=(kind,emit,options)=>fixture.transport(kind,msg=>{
+    emit(msg)
+    if(msg.method==='turn/started'){
+      const turn={id:'previous',status:'cancelled'}
+      const params={threadId:'abc',turn}
+      emit({method:'turn/started',params})
+      emit({method:'item/agentMessage/delta',params:{...params,turnId:'previous',delta:'stale'}})
+      emit({method:'item/completed',params:{...params,item:{id:'prev',type:'agentMessage',phase:'final_answer',text:'stale'}}})
+      emit({method:'turn/completed',params})
+      emit({method:'notice'})
+    }
+  },options)
+  const deltas=[]
+  const result=await run({kind:'codex',action:'run',text:'示例'},e=>{if(e.delta)deltas.push(e.delta)},transport)
+  assert.equal(result.text,'正文')
+  assert.deepEqual(deltas,['正文'])
+  assert.ok(fixture.closed())
+  console.log('Late same-thread events do not displace the active turn')
+}
