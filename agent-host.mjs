@@ -684,12 +684,15 @@ export async function run(input,emit,transport=connect,signal,internal=false,sha
       const rateLimitTask=(catalog||bypassQuota)?null:client.rpc('account/rateLimits/read',{},12000).then(v=>({ok:true,v}),e=>({ok:false,e}))
       const items=[...info.data]
       let cursor=info.nextCursor
-      while(cursor && items.length<500){
+      const seenCursors=new Set()
+      while(cursor && items.length<500 && !seenCursors.has(cursor)){
+        signal?.throwIfAborted()
+        seenCursors.add(cursor)
         const more=await client.rpc('model/list',{limit:100,includeHidden:false,cursor})
         items.push(...more.data)
-        if(more.nextCursor===cursor)break
         cursor=more.nextCursor
       }
+      signal?.throwIfAborted()
       const rows=items.filter(x=>!x.hidden).map(x=>({id:x.model,name:x.displayName||x.model,levels:(x.supportedReasoningEfforts||[]).map(y=>y.reasoningEffort)}))
       const preferred=items.find(x=>x.isDefault&&!x.hidden)?.model
       if(catalog)return {models:rows}

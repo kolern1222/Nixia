@@ -984,3 +984,28 @@ await import('./git-summary.mjs')
   assert.ok(fixture.closed())
   console.log('Late same-thread events do not displace the active turn')
 }
+
+for(const mode of ['loop','normal','cancel']){
+  const abort=new AbortController()
+  const cursors=[]
+  const fixture=fake()
+  const transport=(kind,emit,opts)=>{
+    const client=fixture.transport(kind,emit,opts)
+    const rpc=client.rpc
+    client.rpc=async(method,params)=>{
+      if(method!=='model/list')return rpc(method,params)
+      cursors.push(params.cursor)
+      if(cursors.length>3)throw Error('cursor repeated')
+      if(!params.cursor)return {data:[{model:'one'}],nextCursor:'A'}
+      if(mode==='cancel')abort.abort()
+      if(params.cursor==='A')return {data:[],nextCursor:'B'}
+      return mode==='loop'?{data:[],nextCursor:'A'}:{data:[{model:'two'}]}
+    }
+    return client
+  }
+  const pending=run({kind:'codex',action:'catalog'},()=>{},transport,abort.signal)
+  if(mode==='cancel')await assert.rejects(pending,{name:'AbortError'})
+  else assert.deepEqual((await pending).models.map(m=>m.id),mode==='loop'?['one']:['one','two'])
+  assert.deepEqual(cursors,mode==='cancel'?[undefined,'A']:[undefined,'A','B'])
+  assert.ok(fixture.closed())
+}
