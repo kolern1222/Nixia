@@ -261,13 +261,16 @@ q485.beginQueue()
 assert(q485.active?.id==main485 && q485.unboundTurboConflict)
 assert(!q485.bringBackToMain(step:step484))
 let proc485=q485.worker!.runningProcs.values.first!
-RunLoop.current.run(until:Date().addingTimeInterval(0.45))
+waitForTask{q485.activeOutput.contains("开始")}
 q485.stopQueue()
 assert(q485.active != nil && !q485.canMutateGit)
 waitForTask{q485.active==nil}
 assert(!proc485.isRunning && q485.canMutateGit)
 assert(q485.parentJob?.steps.last?.status == .stopped)
 assert(q485.parentJob?.steps.last?.output.hasSuffix("停止尾片")==true)
+assert(q485.parentJob?.steps.last?.usage?.input==7)
+let cancelledUsage485=try q485.store!.read().first{$0.id==main485}!
+assert(cancelledUsage485.steps.last?.usage?.output==3 && cancelledUsage485.steps.last?.status == .stopped)
 assert(q485.bringBackToMain(step:step484))
 assert(q485.job.steps.count==2 && q485.job.steps.last?.status == .note)
 print("v485 queued parent protected, unbound Turbo conflict, exit before unlock OK")

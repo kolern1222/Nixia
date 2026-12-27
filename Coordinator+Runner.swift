@@ -255,7 +255,16 @@ extension Coordinator {
                     DispatchQueue.main.async{
                         guard self.runningTickets[stepId]==id else{return}
                         if let pending=previous.drain() {self.receiveStepBatch(stepId,pending)}
-                        if !self.stoppingSteps.contains(stepId) {self.receiveStep(stepId,event)}
+                        if !self.stoppingSteps.contains(stepId) {
+                            self.receiveStep(stepId,event)
+                        } else if self.runningRunners[stepId] == .deepseek,let usage=event.usage,
+                                  let jobId=self.runningJobIds[stepId] {
+                            // Preserve billing information without promoting a cancelled step to success.
+                            self.mutateJob(jobId){target in
+                                guard let i=target.steps.firstIndex(where:{$0.id==stepId && $0.status == .running}) else{return}
+                                target.steps[i].usage=usage
+                            }
+                        }
                     }
                 }
             }
