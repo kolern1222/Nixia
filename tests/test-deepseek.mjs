@@ -169,6 +169,20 @@ try {
     assert.equal(events.find(e=>e.delta)?.delta,'part')
     assert.equal(events.find(e=>e.usage)?.usage.input,11)
   }
+  for(const dsTokens of [0,1000000]){
+    const {run}=await import('../agent-host.mjs')
+    const {usageToday}=await import('../ds-usage.mjs')
+    const before=usageToday(),events=[],ctrl=new AbortController()
+    global.fetch=async()=>({ok:true,headers:new Headers({'content-type':'text/event-stream'}),body:(async function*(){
+      yield 'data: {"choices":[{"delta":{"content":"part"}}],"usage":{"prompt_tokens":7,"completion_tokens":3}}\n\n'
+      ctrl.abort()
+      ctrl.signal.throwIfAborted()
+    })()})
+    await assert.rejects(run({action:'run',kind:'deepseek',text:'cancel',model:'deepseek-flash',effort:'off',workspaceMode:'off',dsTokens},e=>events.push(e),undefined,ctrl.signal),{name:'AbortError'})
+    assert.equal(usageToday().total,before.total+10)
+    assert.equal(usageToday().calls,before.calls+1)
+    assert.deepEqual(events.filter(e=>e.usage).map(e=>[e.usage.input,e.usage.output]),[[7,3]])
+  }
   // v42 DeepSeek local read-only tool loop test
   {
     let step=0

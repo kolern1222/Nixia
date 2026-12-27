@@ -500,11 +500,15 @@ export async function deepSeek(question, effort, history=[], recommend=false, la
         ? reserveUsage(Number(daily),Buffer.byteLength(JSON.stringify(body))+body.max_tokens)
         : null
       if(reservation?.error)return reservation
+      const settle=reservation?.settle ?? recordUsage
+      const saveRound=(usage,source)=>{
+        settle(usage,source)
+        addUsage(usage)
+        if(usage && options.onUsage)options.onUsage(finalUsage())
+      }
       let r
-      try{r=await singleRound(body,key,wantStream,recommend,lane,options,reservation?.settle ?? recordUsage)}
+      try{r=await singleRound(body,key,wantStream,recommend,lane,options,saveRound)}
       finally{reservation?.release()}
-      addUsage(r.usage)
-      if(r.usage && options.onUsage)options.onUsage(finalUsage())
       options.signal?.throwIfAborted()
       if (r.error) return r
       if (recommend) {
