@@ -2,6 +2,26 @@ import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
 
+// Presentation-only aggregate. No mutable state or statements enter ViewBuilder.
+struct ToolTimelineSummary {
+    private(set) var failCount=0,readN=0,editN=0,cmdN=0,totalMs=0
+    private(set) var runningTrace:ToolTrace?
+
+    init(_ traces:[ToolTrace]) {
+        for trace in traces {
+            if trace.status=="failed" {failCount+=1}
+            if trace.status=="running" {runningTrace=trace}
+            switch trace.kind {
+            case "read","search": readN+=1
+            case "write","edit": editN+=1
+            case "command": cmdN+=1
+            default: break
+            }
+            if let ms=trace.durationMs {totalMs+=ms}
+        }
+    }
+}
+
 extension RelayView {
     // MARK: - 私聊摘录横幅
     @ViewBuilder
@@ -55,40 +75,31 @@ extension RelayView {
         if let traces=step.toolTraces,!traces.isEmpty {
             let groupKey="tl-"+step.id.uuidString
             let isOpen=expandedTools.contains(groupKey)
-            var failCount=0,readN=0,editN=0,cmdN=0,totalMs=0
-            var runningTrace:ToolTrace?
-            for tr in traces {
-                if tr.status=="failed" {failCount+=1}
-                if tr.status=="running" {runningTrace=tr}
-                if tr.kind=="read" || tr.kind=="search" {readN+=1}
-                else if tr.kind=="write" || tr.kind=="edit" {editN+=1}
-                else if tr.kind=="command" {cmdN+=1}
-                if let ms=tr.durationMs {totalMs+=ms}
-            }
+            let summary=ToolTimelineSummary(traces)
             VStack(alignment:.leading,spacing:4){
                 Button{
                     if isOpen {expandedTools.remove(groupKey)}
                     else {expandedTools.insert(groupKey)}
                 }label:{
                     HStack(spacing:6){
-                        if runningTrace != nil {
+                        if summary.runningTrace != nil {
                             ProgressView().controlSize(.mini).scaleEffect(0.6).frame(width:10,height:10)
                         } else {
-                            Image(systemName:failCount>0 ? "exclamationmark.triangle.fill":"terminal")
-                                .font(.system(size:10)).foregroundStyle(failCount>0 ? rust:sage)
+                            Image(systemName:summary.failCount>0 ? "exclamationmark.triangle.fill":"terminal")
+                                .font(.system(size:10)).foregroundStyle(summary.failCount>0 ? rust:sage)
                         }
-                        let parts=[readN>0 ? "读 \(readN)":nil,editN>0 ? "改 \(editN)":nil,cmdN>0 ? "命令 \(cmdN)":nil].compactMap{$0}
-                        let durStr=totalMs>=1000 ? String(format:" · %.1fs",Double(totalMs)/1000) : ""
+                        let parts=[summary.readN>0 ? "读 \(summary.readN)":nil,summary.editN>0 ? "改 \(summary.editN)":nil,summary.cmdN>0 ? "命令 \(summary.cmdN)":nil].compactMap{$0}
+                        let durStr=summary.totalMs>=1000 ? String(format:" · %.1fs",Double(summary.totalMs)/1000) : ""
                         let summarySuffix=parts.isEmpty ? "" : (" · "+parts.joined(separator:" / "))
                         let windowLabel=traces.count>=160 ? "最近 ":""
                         Text("工作过程 · \(windowLabel)\(traces.count) 次\(summarySuffix)\(durStr)")
-                            .font(.system(size:11,weight:.medium)).foregroundStyle(failCount>0 ? rust:sage)
+                            .font(.system(size:11,weight:.medium)).foregroundStyle(summary.failCount>0 ? rust:sage)
                             .lineLimit(1)
-                        if failCount>0 {
-                            Text("\(failCount) 失败").font(.system(size:9.5,weight:.semibold)).foregroundStyle(rust)
+                        if summary.failCount>0 {
+                            Text("\(summary.failCount) 失败").font(.system(size:9.5,weight:.semibold)).foregroundStyle(rust)
                                 .padding(.horizontal,5).padding(.vertical,1).background(oatColor(0xfbe5d3),in:Capsule())
                         }
-                        if let rt=runningTrace {
+                        if let rt=summary.runningTrace {
                             Text(rt.detail ?? rt.title).font(.system(size:10.5,design:.monospaced)).foregroundStyle(quiet).lineLimit(1).truncationMode(.tail)
                         }
                         Spacer()

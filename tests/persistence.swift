@@ -634,3 +634,17 @@ do {
     assert(Set(rows.map(\.path))==Set(names))
     assert(GitDiffHelper.readChanges(root.path,baseRef:"missing")==nil)
 }
+
+// Render aggregate values are computed outside SwiftUI, including unknown-kind duration.
+do {
+    let kinds=["read","search","edit","write","command","unknown"]
+    let states=["failed","done","running"]
+    for count in [0,1,6,159,160,161] {
+        let rows=(0..<count).map{i in ToolTrace(id:String(i),kind:kinds[i%6],title:"t",durationMs:i%4==0 ? nil:i,status:states[i%3])}
+        let s=ToolTimelineSummary(rows)
+        assert(s.failCount==rows.filter{$0.status=="failed"}.count && s.runningTrace==rows.last{$0.status=="running"})
+        assert(s.readN==rows.filter{["read","search"].contains($0.kind)}.count)
+        assert(s.editN==rows.filter{["write","edit"].contains($0.kind)}.count)
+        assert(s.cmdN==rows.filter{$0.kind=="command"}.count && s.totalMs==rows.compactMap(\.durationMs).reduce(0,+))
+    }
+}
