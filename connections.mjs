@@ -207,11 +207,11 @@ export function listDirSafe(baseDir,requestedPath='.',jailed=false,vmRelaxed=fal
   if(!st.isDirectory())return {error:'目标不是目录'}
   const isBlocked=vmRelaxed?isCoreProtectedPath:isSensitivePath
   try{
-    const entries=fs.readdirSync(resolved.real,{withFileTypes:true})
+    const visible=fs.readdirSync(resolved.real,{withFileTypes:true})
       .filter(e=>!isBlocked(path.join(resolved.real,e.name)))
-      .slice(0,120)
+    const entries=visible.slice(0,120)
       .map(e=>({name:e.name,type:e.isDirectory()?'dir':e.isSymbolicLink()?'link':'file'}))
-    return {path:resolved.display,entries}
+    return {path:resolved.display,entries,...(visible.length>entries.length?{totalEntries:visible.length,truncated:true}:{})}
   }catch(e){return {error:e?.code==='EACCES'||e?.code==='EPERM'?'macOS 未授予此目录访问权限':'读取目录失败'}}
 }
 
@@ -592,14 +592,17 @@ export async function gitVerifySummary(dir,baseRef='',vmRelaxed=false,signal){
     const validBase=typeof baseRef==='string'&&/^[0-9a-fA-F]{7,64}$/.test(baseRef.trim())?baseRef.trim():''
     const targetRef=validBase||'HEAD'
     let incomplete=false
+    const omissions=[]
     let statusLines=[]
     try{
       const st=await execFileAsync('/usr/bin/git',['-c','core.quotepath=false','-C',root,'status','--short'],{signal,timeout:2000,maxBuffer:65536})
-      statusLines=String(st.stdout||'').split(/\r?\n/).filter(l=>{
+      const statusVisible=String(st.stdout||'').split(/\r?\n/).filter(l=>{
         if(!l.trim())return false
         const rel=l.slice(3).trim().replace(/^"|"$/g,'').split(' -> ').pop()||''
         return !isBlocked(rel)
-      }).slice(0,80)
+      })
+      statusLines=statusVisible.slice(0,80)
+      if(statusVisible.length>statusLines.length)omissions.push("status "+statusLines.length+"/"+statusVisible.length)
     }catch{
       signal?.throwIfAborted()
       incomplete=true
@@ -607,7 +610,9 @@ export async function gitVerifySummary(dir,baseRef='',vmRelaxed=false,signal){
     let safeFiles=[]
     try{
       const nl=await execFileAsync('/usr/bin/git',['-c','core.quotepath=false','-C',root,'diff','--name-only','-z',targetRef,'--'],{signal,timeout:2000,maxBuffer:65536})
-      safeFiles=String(nl.stdout||'').split('\0').filter(f=>f&&!isBlocked(f)).slice(0,60)
+      const changedFiles=String(nl.stdout||'').split('\0').filter(f=>f&&!isBlocked(f))
+      safeFiles=changedFiles.slice(0,60)
+      if(changedFiles.length>safeFiles.length)omissions.push('diff 文件 '+safeFiles.length+'/'+changedFiles.length)
     }catch{
       signal?.throwIfAborted()
       incomplete=true
@@ -616,11 +621,13 @@ export async function gitVerifySummary(dir,baseRef='',vmRelaxed=false,signal){
     try{
       const statArgs=['-c','core.quotepath=false','-C',root,'--literal-pathspecs','diff','--stat',targetRef,'--',...safeFiles]
       const df=await execFileAsync('/usr/bin/git',statArgs,{signal,timeout:2000,maxBuffer:65536})
-      diffStatLines=String(df.stdout||'').split(/\r?\n/).filter(l=>{
+      const visibleStat=String(df.stdout||'').split(/\r?\n/).filter(l=>{
         if(!l.trim())return false
         const left=l.split('|')[0].trim()
         return !left||!isBlocked(left)
-      }).slice(0,60)
+      })
+      diffStatLines=visibleStat.slice(0,60)
+      if(visibleStat.length>diffStatLines.length)omissions.push("stat "+diffStatLines.length+"/"+visibleStat.length)
     }catch{
       signal?.throwIfAborted()
       incomplete=true
@@ -631,6 +638,7 @@ export async function gitVerifySummary(dir,baseRef='',vmRelaxed=false,signal){
         const patch=await execFileAsync('/usr/bin/git',['-c','core.quotepath=false','-C',root,'--literal-pathspecs','diff','-U2',targetRef,'--',...safeFiles],{signal,timeout:3000,maxBuffer:2*1024*1024})
         const rawDiff=String(patch.stdout||'').trim()
         if(rawDiff){
+          if(rawDiff.length>7500)omissions.push('Diff 片段')
           diffText=rawDiff.length>7500?rawDiff.slice(0,7500)+'\n…（Diff 片段已截断）':rawDiff
         }
       }catch(err){
@@ -644,7 +652,7 @@ export async function gitVerifySummary(dir,baseRef='',vmRelaxed=false,signal){
     try{
       const ut=await execFileAsync('/usr/bin/git',['-C',root,'ls-files','--others','--exclude-standard','-z'],{signal,timeout:2000,maxBuffer:65536})
       const utFiles=String(ut.stdout||'').split('\0').filter(f=>f&&!isBlocked(f))
-      let utRemain=8000
+      let utRemain=8000, utClipped=false
       for(const rel of utFiles){
         if(untrackedPreview.length>=5||utRemain<=120)break
         try{
@@ -655,16 +663,20 @@ export async function gitVerifySummary(dir,baseRef='',vmRelaxed=false,signal){
           if(buf.includes(0))continue
           const body=buf.toString('utf8')
           const clipBody=body.slice(0,Math.min(4096,utRemain))
+          if(clipBody.length<body.length)utClipped=true
           utRemain-=clipBody.length
           untrackedPreview.push(`--- ${rel} (${st.size} B) ---\n${clipBody}`)
         }catch{}
       }
+      if(utFiles.length>untrackedPreview.length||utClipped)
+        omissions.push('未跟踪文件预览 '+untrackedPreview.length+'/'+utFiles.length+(utClipped?'（部分正文截断）':''))
     }catch{
       signal?.throwIfAborted()
       incomplete=true
     }
     const sections=[]
     if(incomplete)sections.push('[Git 摘要不完整，部分命令失败或输出过长，无法据此判断全部改动]')
+    if(omissions.length)sections.push('[Git 摘要部分内容已省略或截断：'+omissions.join('；')+'；不能据此判断全部改动]')
     if(statusLines.length)sections.push('[git status --short]\n'+statusLines.join('\n'))
     if(diffStatLines.length)sections.push(`[git diff --stat ${targetRef}]\n`+diffStatLines.join('\n'))
     if(diffText)sections.push(`[git diff -U2 ${targetRef}]\n`+diffText)

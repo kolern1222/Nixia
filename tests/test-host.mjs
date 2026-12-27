@@ -1174,3 +1174,5 @@ console.log('Host quota windows honor elapsed seconds and milliseconds')
 }
 
 await import('./write-integrity.mjs')
+
+await import('./directory-truncation.mjs')

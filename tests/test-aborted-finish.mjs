@@ -23,7 +23,7 @@ function json(choice, content, withTool=false){
   return Response.json({choices:[{finish_reason:choice, message:{content:content ?? 'partial fixture', ...(withTool ? {tool_calls:[{id:'tc1',type:'function',function:{name:'list_dir',arguments:JSON.stringify({path:'.'})}}]} : {})}}], usage})
 }
 const toolDelta = {choices:[{delta:{tool_calls:[{index:0,id:'tc1',type:'function',function:{name:'list_dir',arguments:JSON.stringify({path:'.'})}}]}}]}
-global.fetch = async () => {
+global.fetch = async (_url,request) => {
   n++
   if(process.env.MARK) fs.appendFileSync(process.env.MARK, 'x')
   switch(S){
@@ -34,6 +34,15 @@ global.fetch = async () => {
     case 'json-missing': return json(undefined,'无终态理由')
     case 'json-tool-abort': return n===1 ? json('insufficient_system_resource','',true) : json('stop','second round')
     case 'json-tool-filter': return n===1 ? json('content_filter','',true) : json('stop','second round')
+    case 'json-list-truncated':
+      if(n===1)return json('tool_calls','',true)
+      {
+        const tool=JSON.parse(request.body).messages.find(m=>m.role==='tool')
+        const result=JSON.parse(tool.content)
+        if(result.entries.length!==120||result.totalEntries!==121||result.truncated!==true)
+          throw Error('fixture expected complete directory truncation metadata')
+        return json('stop','directory metadata confirmed')
+      }
     case 'json-tool-normal': return n===1 ? json('tool_calls','',true) : json('stop','second round')
     case 'sse-abort': return sse([{choices:[{delta:{content:'partial fixture'}}]}, {choices:[{delta:{},finish_reason:'insufficient_system_resource'}], usage}, '[DONE]'])
     case 'sse-filter': return sse([{choices:[{delta:{content:'partial fixture'}}]}, {choices:[{delta:{},finish_reason:'content_filter'}], usage}, '[DONE]'])
@@ -160,6 +169,14 @@ try{
     assert.equal(r.code,0); assert.equal(r.fetches,2)
     assert.ok(ev.some(e=>e.fileRead),r.out)
     assert.equal(ev.find(e=>e.done)?.text,'second round')
+  } finally{fs.rmSync(home,{recursive:true,force:true})} }
+
+  { const home=makeHome(); try {
+    for(let i=1;i<=120;i++)fs.writeFileSync(path.join(home,'ws','item-'+i),'')
+    const r=await runProc(home,'json-list-truncated','agent-host.mjs',hostInput(home))
+    assert.equal(r.code,0,r.out)
+    assert.equal(r.fetches,2)
+    assert.equal(eventsOf(r.out).find(e=>e.done)?.text,'directory metadata confirmed')
   } finally{fs.rmSync(home,{recursive:true,force:true})} }
 
   console.log('184 aborted finish_reason (process-level) OK')
