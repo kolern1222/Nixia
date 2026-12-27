@@ -67,16 +67,15 @@ extension Coordinator {
             do{let payload=try JSONEncoder().encode(request);try input.fileHandleForWriting.write(contentsOf:payload)}catch{}
             try? input.fileHandleForWriting.close()
             let file=out.fileHandleForReading
-            HostEventReader.read(file,process:p,limit:1500000,onDrop:{reason in
-                DispatchQueue.main.async{if self.scanTicket==id && !self.stoppingScan {self.banner="连接返回的数据无法解析（\(reason)），已记录日志。"}}
-            }){ event in
-                DispatchQueue.main.async{if self.scanTicket==id && !self.stoppingScan {self.receiveScan(event)}}
+            let dropped=HostEventReader.read(file,process:p,limit:1500000){event,observed in
+                DispatchQueue.main.async{if self.scanTicket==id && !self.stoppingScan {self.receiveScan(event,observed)}}
             }
+            dropped.log("scan=\(id.uuidString)")
             p.waitUntilExit()
             DispatchQueue.main.async{
                 guard self.scanTicket==id else{return}
-                if self.stoppingScan {self.stoppingScan=false;self.completeScan(.stopped,"已停止读取")}
-                else {self.completeScan(.interrupted,"连接意外结束，请核对是否执行。")}
+                if self.stoppingScan {self.stoppingScan=false;self.completeScan(.stopped,dropped.annotate("已停止读取"))}
+                else {self.completeScan(.interrupted,dropped.annotate("连接意外结束，请核对是否执行。"))}
             }
         }
     }
@@ -222,13 +221,7 @@ extension Coordinator {
                     if let snap=scheduled.drain() {self.receiveStepBatch(stepId,snap)}
                 }
             }
-            HostEventReader.read(file,process:p,limit:2500000,onDrop:{reason in
-                DispatchQueue.main.async{
-                    guard self.runningTickets[stepId]==id else{return}
-                    HostErrorLog.append("dropped host event reason=\(reason) step=\(stepId.uuidString)")
-                    if let jid=self.runningJobIds[stepId],self.job.id==jid {self.banner="本地连接返回的数据无法解析（\(reason)），已记录日志。"}
-                }
-            }){ event in
+            let dropped=HostEventReader.read(file,process:p,limit:2500000){event,observed in
                 let isStreamOnly = event.usage==nil && event.error==nil && event.done != true && event.stage==nil && event.payloadPreview==nil && event.inputChars==nil && event.model==nil
                 if isStreamOnly {
                     let needTimer=batch.append(
@@ -246,7 +239,7 @@ extension Coordinator {
                         guard self.runningTickets[stepId]==id else{return}
                         if let pending=previous.drain() {self.receiveStepBatch(stepId,pending)}
                         if !self.stoppingSteps.contains(stepId) {
-                            self.receiveStep(stepId,event)
+                            self.receiveStep(stepId,event,observed)
                         } else if self.runningRunners[stepId] == .deepseek,let usage=event.usage,
                                   let jobId=self.runningJobIds[stepId] {
                             // Preserve billing information without promoting a cancelled step to success.
@@ -258,6 +251,7 @@ extension Coordinator {
                     }
                 }
             }
+            dropped.log("step=\(stepId.uuidString) ticket=\(id.uuidString)")
             p.waitUntilExit()
             _ = errGroup.wait(timeout:.now()+0.2)
             errLock.lock()
@@ -272,7 +266,7 @@ extension Coordinator {
                 if self.runningTickets[stepId]==id {
                     if let tail=finalBatch.drain() {self.receiveStepBatch(stepId,tail)}
                     if self.stoppingSteps.remove(stepId) != nil {
-                        self.completeStep(stepId,status:.stopped,message:"本地连接进程已退出。已发出的请求可能计费，请核对后再决定是否重发。")
+                        self.completeStep(stepId,status:.stopped,message:dropped.annotate("本地连接进程已退出。已发出的请求可能计费，请核对后再决定是否重发。"))
                         return
                     }
                     let msg:String
@@ -282,26 +276,27 @@ extension Coordinator {
                     } else {
                         msg="连接意外结束，请核对是否执行。"
                     }
-                    self.completeStep(stepId,status:.interrupted,message:msg)
+                    self.completeStep(stepId,status:.interrupted,message:dropped.annotate(msg))
                 }
             }
         }
     }
 
-    private func receiveScan(_ event:HostEvent){
-        if let error=event.error{completeScan(.failed,error);return}
+    private func receiveScan(_ event:HostEvent,_ dropped:HostDropSummary){
+        func finish(_ status:Outcome,_ message:String) {completeScan(status,dropped.annotate(message))}
+        if let error=event.error{finish(.failed,error);return}
         guard event.done==true else{return}
-        guard let models=event.models,!models.isEmpty else{completeScan(.failed,"未获取到模型。");return}
+        guard let models=event.models,!models.isEmpty else{finish(.failed,"未获取到模型。");return}
         catalogs[draft.runner]=models
         manual[draft.runner]=floor(Date().timeIntervalSince1970)
         cached.remove(draft.runner)
         if !draft.model.isEmpty && currentModel==nil{
-            completeScan(.received,"原模型已不在目录中，请重新选择。");return
+            finish(.received,"原模型已不在目录中，请重新选择。");return
         }
         if !draft.effort.isEmpty && currentModel?.levels.contains(draft.effort) != true{
-            completeScan(.received,"原推理档位已不可用，请重新选择。");return
+            finish(.received,"原推理档位已不可用，请重新选择。");return
         }
-        completeScan(.received,"已读取 \(models.count) 个模型")
+        finish(.received,"已读取 \(models.count) 个模型")
     }
 
     private func completeScan(_ status:Outcome,_ message:String){
@@ -446,8 +441,9 @@ extension Coordinator {
         if metaChanged || textDirty {checkpointIfDue(jobId)}
     }
 
-    private func receiveStep(_ stepId:UUID,_ event:HostEvent){
-        if let error=event.error{completeStep(stepId,status:.failed,message:error);return}
+    private func receiveStep(_ stepId:UUID,_ event:HostEvent,_ dropped:HostDropSummary){
+        func finish(_ status:Outcome,_ message:String) {completeStep(stepId,status:status,message:dropped.annotate(message))}
+        if let error=event.error{finish(.failed,error);return}
         guard let jobId=runningJobIds[stepId] else{return}
         var updatedStep:RelayStep?
         var nextPhase=event.phase
@@ -554,33 +550,33 @@ extension Coordinator {
         }
         if event.done==true {
             if event.paused==true {
-                completeStep(stepId,status:.paused,message:"已在第 \(event.pausedAfterStage ?? 1) 步暂停，可核对或微调后继续。")
+                finish(.paused,"已在第 \(event.pausedAfterStage ?? 1) 步暂停，可核对或微调后继续。")
                 return
             }
             if let result=event.text,!result.isEmpty {
                 let timing=event.elapsedMs.map{String(format:" · %.1f 秒",Double($0)/1000)} ?? ""
-                if event.verdict=="hold"{completeStep(stepId,status:.received,message:"审阅有异议，请核对后再决定。");return}
+                if event.verdict=="hold"{finish(.received,"审阅有异议，请核对后再决定。");return}
                 if event.executed==true{
                     switch event.verifyVerdict {
                     case "pass":
-                        completeStep(stepId,status:.received,message:"多模型协作已交付并通过第 5 步独立验收"+timing+"。")
+                        finish(.received,"多模型协作已交付并通过第 5 步独立验收"+timing+"。")
                     case "fail":
-                        completeStep(stepId,status:.received,message:"第 5 步独立验收未通过"+timing+"，请核查问题并可一键定向修复。")
+                        finish(.received,"第 5 步独立验收未通过"+timing+"，请核查问题并可一键定向修复。")
                     case "uncertain":
-                        completeStep(stepId,status:.received,message:"多模型协作已交付（独立验收待人工确认）"+timing+"。")
+                        finish(.received,"多模型协作已交付（独立验收待人工确认）"+timing+"。")
                     default:
-                        completeStep(stepId,status:.received,message:"多模型协作已落地交付"+timing+"，请核对产物。")
+                        finish(.received,"多模型协作已落地交付"+timing+"，请核对产物。")
                     }
                     return
                 }
-                if event.verdict=="ready"{completeStep(stepId,status:.received,message:"工程计划已生成"+timing+"，可直接点击执行或核对。");return}
-                completeStep(stepId,status:.received,message:"回复已收到"+timing+"，可继续接力或勾选上下文。")
+                if event.verdict=="ready"{finish(.received,"工程计划已生成"+timing+"，可直接点击执行或核对。");return}
+                finish(.received,"回复已收到"+timing+"，可继续接力或勾选上下文。")
                 return
             }
             if !updated.output.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
-                completeStep(stepId,status:.received,message:"回复已收到，可继续接力或勾选上下文。")
+                finish(.received,"回复已收到，可继续接力或勾选上下文。")
             } else {
-                completeStep(stepId,status:.failed,message:"未收到正文，请重试。")
+                finish(.failed,"未收到正文，请重试。")
             }
             return
         }

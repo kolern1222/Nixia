@@ -31,7 +31,7 @@ desk.transfer(desk.step!)
 assert(desk.draft.text.contains("我想在周末用两天读完一篇短文，每天只安排 20 分钟。") && desk.dirty)
 desk.setRunner(.acp)
 desk.refresh();drain(4)
-assert(desk.choices.first?.levels == ["low","medium"])
+assert(desk.choices.first?.levels == ["low","medium"] && desk.banner.contains("解码失败 1 条"))
 desk.draft.text="把下面的想法整理为周末两天的计划。\n\n我想在周末用两天读完一篇短文，每天只安排 20 分钟。"
 desk.draft.model="gemini-helium"
 desk.draft.effort="medium"

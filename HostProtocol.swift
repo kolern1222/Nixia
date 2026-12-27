@@ -106,15 +106,35 @@ struct HostRequest:Encodable {
     var bypassQuota:Bool?=nil
 }
 
+// Value snapshots travel with valid events. The reader owns the counters; a
+// malformed line does not enqueue work on the UI thread or copy its contents.
+struct HostDropSummary {
+    var decode=0,oversized=0
+    var diagnostic:String? {
+        guard decode != 0 || oversized != 0 else{return nil}
+        return "连接数据异常：解码失败 \(decode) 条，未完成记录过大 \(oversized) 条。"
+    }
+    func annotate(_ message:String)->String {
+        diagnostic.map{message+" "+$0} ?? message
+    }
+    func log(_ invocation:String) {
+        if decode != 0 || oversized != 0 {
+            HostErrorLog.append("dropped host events \(invocation) decode=\(decode) oversized=\(oversized)")
+        }
+    }
+}
+
 // One instance per host invocation. Only the unfinished record crosses reads.
 enum HostEventReader {
-    static func read(_ file:FileHandle,process:Process,limit:Int,onDrop:((String)->Void)?=nil,receive:(HostEvent)->Void){
+    @discardableResult
+    static func read(_ file:FileHandle,process:Process,limit:Int,receive:(HostEvent,HostDropSummary)->Void)->HostDropSummary {
+        var dropped=HostDropSummary()
         let decoder=JSONDecoder()
         var pending=Data()
         func deliver(_ line:Data){
             guard !line.isEmpty else{return}
-            if let event=try? decoder.decode(HostEvent.self,from:line) {receive(event)}
-            else {onDrop?("decode")}
+            if let event=try? decoder.decode(HostEvent.self,from:line) {receive(event,dropped)}
+            else {dropped.decode+=1}
         }
         ProcessOutput.pump(process,files:[file]){_,bytes in
             let chunk=Data(bytes)
@@ -132,13 +152,14 @@ enum HostEventReader {
             if start<chunk.endIndex {pending.append(chunk[start...])}
             if pending.count>limit {
                 pending.removeAll()
-                onDrop?("oversized")
+                dropped.oversized+=1
                 if process.isRunning {process.terminate()}
                 return false
             }
             return true
         }
         deliver(pending)
+        return dropped
     }
 }
 

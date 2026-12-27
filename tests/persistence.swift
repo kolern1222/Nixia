@@ -464,11 +464,13 @@ do {
     process.standardOutput=pipe
     try process.run()
     var events:[String]=[]
-    HostEventReader.read(pipe.fileHandleForReading,process:process,limit:1024){event in
+    var before:[Int]=[]
+    let drops=HostEventReader.read(pipe.fileHandleForReading,process:process,limit:1024){event,observed in
+        before.append(observed.decode)
         if let text=event.delta {events.append(text)}
     }
     process.waitUntilExit()
-    assert(events==["夜🌃","尾"])
+    assert(events==["夜🌃","尾"] && before==[0,1] && drops.decode==1 && drops.oversized==0)
 }
 
 do {
@@ -541,7 +543,7 @@ do {
     try child.run()
     var deltas:[String]=[]
     let start=Date()
-    HostEventReader.read(pipe.fileHandleForReading,process:child,limit:1024){event in
+    HostEventReader.read(pipe.fileHandleForReading,process:child,limit:1024){event,_ in
         if let text=event.delta {deltas.append(text)}
     }
     child.waitUntilExit()
@@ -646,5 +648,24 @@ do {
         assert(s.readN==rows.filter{["read","search"].contains($0.kind)}.count)
         assert(s.editN==rows.filter{["write","edit"].contains($0.kind)}.count)
         assert(s.cmdN==rows.filter{$0.kind=="command"}.count && s.totalMs==rows.compactMap(\.durationMs).reduce(0,+))
+    }
+}
+
+// Public submit -> local mock process -> original terminal outcome and saved note.
+do {
+    let testDir=directory.appendingPathComponent("drop-summary")
+    let owner=Coordinator(folder:testDir)
+    owner.returned={_,_ in}
+    m.pending=false; m.limits=Limits()
+    let cases:[(String,Outcome,String)]=[("done",.received,"untouched ✓"),("error",.failed,""),("eof",.interrupted,"")]
+    for (tag,status,output) in cases {
+        owner.newDraft(text:"repair-drop-"+tag,via:.deepseek)
+        owner.submit()
+        waitForTask{!owner.busy}
+        let step=owner.job.steps.last!
+        assert(step.status==status && step.output==output && step.note.contains("解码失败 257 条"))
+        assert(owner.banner==step.note)
+        let records=try owner.store!.read()
+        assert(records.first{$0.id==owner.job.id}?.steps.last?.note==step.note)
     }
 }

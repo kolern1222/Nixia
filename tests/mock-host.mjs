@@ -2,6 +2,15 @@ let data=''
 process.stdin.setEncoding('utf8')
 for await(const c of process.stdin)data+=c
 const input=JSON.parse(data)
+// Only the local mock emits these fixtures. No configured model is contacted.
+if (input.action === 'run' && ['repair-drop-done','repair-drop-error','repair-drop-eof'].includes(input.text)) {
+  for (let i=0;i<257;i++) console.log('not-json')
+  if (input.text === 'repair-drop-done') console.log(JSON.stringify({done:true,text:'untouched ✓'}))
+  if (input.text === 'repair-drop-error') console.log(JSON.stringify({error:'fixture failed'}))
+  process.stdout.end()
+  await new Promise(resolve => process.stdout.once('finish',resolve))
+  process.exit(0)
+}
 if(input.text==="单元测试延迟停止")process.on("SIGTERM",()=>setTimeout(()=>{
   console.log(JSON.stringify({delta:'停止尾片'}))
   console.log(JSON.stringify({usage:{input:7,cached:0,output:3}}))
@@ -87,6 +96,7 @@ if(input.text==="night-usage-cut"){
 if(input.text==="测试报错"){console.log(JSON.stringify({error:"模拟失败"}));process.exit(1)}
 if (input.action==='catalog'){
   if(input.text!=='')process.exit(1)
+  console.log('broken catalog fixture')
   console.log(JSON.stringify({done:true,models:[{id:'gemini-helium',name:'Gemini Helium',levels:['low','medium']}]}))
 }else{
   if(input.text==='parallel-checkpoint-492')await new Promise(r=>setTimeout(r,input.kind==='acp'?3200:800))
