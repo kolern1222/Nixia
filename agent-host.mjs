@@ -144,7 +144,9 @@ function validateImages(rawImages,vmRelaxed=false){
   return valid
 }
 
-export async function run(input,emit,transport=connect,signal,internal=false,sharedClient=null,onActivity=null) {
+export async function run(input,publish,transport=connect,signal,internal=false,sharedClient=null,onActivity=null) {
+  // Child transports and nested stages can still report while cancellation unwinds.
+  const emit=signal ? event=>{if(!signal.aborted)publish(event)} : publish
   const {kind,action,model='',effort='',text='',context,files,workspacePath='',allowWorkspaceRead=false,workspaceMode}=input
   const bypassQuota = input.bypassQuota === true
   const fullNative = input.fullNative === true

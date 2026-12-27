@@ -858,7 +858,7 @@ console.log('Native session IDs, stale history, cached token counts, scope misma
     assert.equal(ut91().error,undefined)
 
     // ACP abort rejects with AbortError instead of Notice
-    const ac91=new AbortController()
+    const ac91=new AbortController(),afterAbort=[]
     const abortTransport=(_kind,onEvent)=>{
       const client={
         cwd:ws81,
@@ -870,7 +870,13 @@ console.log('Native session IDs, stale history, cached token counts, scope misma
           if(method==='session/new')return Promise.resolve({sessionId:'s91',configOptions:[{id:'mode',currentValue:'plan',options:[{value:'plan',name:'Plan'}]},{id:'model',currentValue:'gemini-4-helium',options:[{value:'gemini-4-helium',name:'Helium'}]},{id:'thought_level',currentValue:'high',options:[{value:'high',name:'High'}]}]})
           if(method==='session/set_config_option')return Promise.resolve({configOptions:[{id:'mode',currentValue:'plan',options:[{value:'plan',name:'Plan'}]},{id:'model',currentValue:'gemini-4-helium',options:[{value:'gemini-4-helium',name:'Helium'}]},{id:'thought_level',currentValue:'high',options:[{value:'high',name:'High'}]}]})
           if(method==='session/prompt'){
-            return new Promise(resolve=>setTimeout(()=>{ac91.abort();resolve({stopReason:'cancelled'})},15))
+            return new Promise(resolve=>setTimeout(()=>{
+              ac91.abort()
+              onEvent({method:'session/update',params:{sessionId:'s91',update:{
+                sessionUpdate:'agent_message_chunk',content:{type:'text',text:'late'}
+              }}})
+              resolve({stopReason:'cancelled'})
+            },15))
           }
           return Promise.resolve({})
         },
@@ -879,9 +885,10 @@ console.log('Native session IDs, stale history, cached token counts, scope misma
       return client
     }
     await assert.rejects(
-      run({kind:'acp',action:'run',model:'gemini-4-helium',effort:'high',text:'cancel test',workspaceMode:'off'},()=>{},abortTransport,ac91.signal),
+      run({kind:'acp',action:'run',model:'gemini-4-helium',effort:'high',text:'cancel test',workspaceMode:'off'},e=>{if(ac91.signal.aborted)afterAbort.push(e)},abortTransport,ac91.signal),
       err=>err?.name==='AbortError'
     )
+    assert.deepEqual(afterAbort,[])
     console.log('v491 validateWorkspace ~, recency compose, batch line math, KV-safe prune, vmRelaxed search/verify & AbortError OK')
 
     // v495: composeWithContext slice(-0) fix, readJailedFile past EOF non-inverted, runBatchReadFiles single-line nextLine
@@ -1113,4 +1120,23 @@ console.log('Host quota windows honor elapsed seconds and milliseconds')
   assert.deepEqual(reads,['只读命令: '+'x'.repeat(79),'改动: '+'y'.repeat(78)+'🌃'])
   assert.deepEqual(result.filesRead,reads)
   console.log('Tool labels preserve whole Unicode characters in streamed and final reads')
+}
+
+{
+  const fixture=fake(),controller=new AbortController(),afterCancel=[]
+  const transport=(kind,emit,options)=>{
+    const base=fixture.transport(kind,emit,options)
+    return {...base,rpc:async(method,p)=>{
+      if(method==='session/prompt'){
+        controller.abort()
+        throw controller.signal.reason
+      }
+      return base.rpc(method,p)
+    }}
+  }
+  await assert.rejects(run({kind:'brain',action:'run',text:'示例',reviewer:'helium',model:'neon'},
+    e=>{if(controller.signal.aborted)afterCancel.push(e)},transport,controller.signal),{name:'AbortError'})
+  assert.deepEqual(afterCancel,[])
+  assert.ok(fixture.closed())
+  console.log('Cancelled collaborative tasks do not emit failed-stage events')
 }
