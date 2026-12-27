@@ -19,8 +19,8 @@ function sse(events){
   }})
   return new Response(stream, {headers:{'content-type':'text/event-stream'}})
 }
-function json(choice, content){
-  return Response.json({choices:[{finish_reason:choice, message:{content:content ?? 'partial fixture', ...(choice==='__tool__' ? {tool_calls:[{id:'tc1',type:'function',function:{name:'list_dir',arguments:JSON.stringify({path:'.'})}}]} : {})}}], usage})
+function json(choice, content, withTool=false){
+  return Response.json({choices:[{finish_reason:choice, message:{content:content ?? 'partial fixture', ...(withTool ? {tool_calls:[{id:'tc1',type:'function',function:{name:'list_dir',arguments:JSON.stringify({path:'.'})}}]} : {})}}], usage})
 }
 const toolDelta = {choices:[{delta:{tool_calls:[{index:0,id:'tc1',type:'function',function:{name:'list_dir',arguments:JSON.stringify({path:'.'})}}]}}]}
 global.fetch = async () => {
@@ -31,22 +31,21 @@ global.fetch = async () => {
     case 'json-filter': return json('content_filter')
     case 'json-stop': return json('stop', '正常回答')
     case 'json-length': return json('length', '长回答')
-    case 'json-tool-abort': return n===1 ? json('insufficient_system_resource','') : json('stop','second round')
-    case 'json-tool-filter': return n===1 ? json('content_filter','') : json('stop','second round')
-    case 'json-tool-normal': return n===1 ? json('__tool__','') : json('stop','second round')
+    case 'json-missing': return json(undefined,'无终态理由')
+    case 'json-tool-abort': return n===1 ? json('insufficient_system_resource','',true) : json('stop','second round')
+    case 'json-tool-filter': return n===1 ? json('content_filter','',true) : json('stop','second round')
+    case 'json-tool-normal': return n===1 ? json('tool_calls','',true) : json('stop','second round')
     case 'sse-abort': return sse([{choices:[{delta:{content:'partial fixture'}}]}, {choices:[{delta:{},finish_reason:'insufficient_system_resource'}], usage}, '[DONE]'])
     case 'sse-filter': return sse([{choices:[{delta:{content:'partial fixture'}}]}, {choices:[{delta:{},finish_reason:'content_filter'}], usage}, '[DONE]'])
     case 'sse-stop': return sse([{choices:[{delta:{content:'正常回答'}}]}, {choices:[{delta:{},finish_reason:'stop'}], usage}, '[DONE]'])
     case 'sse-length': return sse([{choices:[{delta:{content:'长回答'}}]}, {choices:[{delta:{},finish_reason:'length'}], usage}, '[DONE]'])
     case 'sse-tool-abort': return n===1 ? sse([toolDelta, {choices:[{delta:{},finish_reason:'insufficient_system_resource'}], usage}, '[DONE]']) : sse([{choices:[{delta:{content:'second round'}}]}, {choices:[{delta:{},finish_reason:'stop'}], usage}, '[DONE]'])
+    case 'sse-tool-filter': return n===1 ? sse([toolDelta, {choices:[{delta:{},finish_reason:'content_filter'}], usage}, '[DONE]']) : sse([{choices:[{delta:{content:'second round'}}]}, {choices:[{delta:{},finish_reason:'stop'}], usage}, '[DONE]'])
     case 'sse-tool-normal': return n===1 ? sse([toolDelta, {choices:[{delta:{},finish_reason:'tool_calls'}], usage}, '[DONE]']) : sse([{choices:[{delta:{content:'second round'}}]}, {choices:[{delta:{},finish_reason:'stop'}], usage}, '[DONE]'])
     default: return json('stop','正常回答')
   }
 }
 `
-// __tool__ JSON needs finish_reason tool_calls; patch choice label in stub below via marker handling not needed:
-const stubSource = STUB.replace("case 'json-tool-normal': return n===1 ? json('__tool__','')",
-  "case 'json-tool-normal': return n===1 ? Response.json({choices:[{finish_reason:'tool_calls',message:{content:'',tool_calls:[{id:'tc1',type:'function',function:{name:'list_dir',arguments:JSON.stringify({path:'.'})}}]}}],usage})")
 
 function makeHome(){
   const home = fs.mkdtempSync(path.join(os.tmpdir(),'nx-184-'))
@@ -54,7 +53,7 @@ function makeHome(){
   fs.writeFileSync(path.join(home,'.config/nixia/secrets.json'),JSON.stringify({dsf_api_key:'local-fixture'}),{mode:0o600})
   fs.mkdirSync(path.join(home,'ws'),{recursive:true})
   fs.writeFileSync(path.join(home,'ws','a.txt'),'hi')
-  fs.writeFileSync(path.join(home,'stub.mjs'), stubSource)
+  fs.writeFileSync(path.join(home,'stub.mjs'), STUB)
   return home
 }
 function runProc(home, scenario, entry, input){
@@ -110,14 +109,16 @@ try{
   } finally{fs.rmSync(home,{recursive:true,force:true})} }
 
   // 工作台工具批次在中止终态下不得派发：SSE 与 JSON 各一例
-  for(const [scenario,label] of [['sse-tool-abort','sse'],['json-tool-filter','json']]){
+  for(const format of ['sse','json'])for(const [reason,diagnostic] of [['abort','系统资源不足'],['filter','内容过滤']]){
+    const scenario=format+'-tool-'+reason, label=scenario
     const home=makeHome(); try{
       const r=await runProc(home,scenario,'agent-host.mjs',hostInput(home))
       const ev=eventsOf(r.out)
       assert.equal(r.fetches,1,`${label} tool-abort fetches=${r.fetches} out=${r.out}`)
-      assert.ok(!ev.some(e=>e.fileRead),`${label} tool-abort must not fileRead: ${r.out}`)
+      assert.ok(!ev.some(e=>e.fileRead||e.toolEvent),`${label} tool-abort must not fileRead: ${r.out}`)
       assert.ok(!ev.some(e=>e.done),`${label} tool-abort must not done: ${r.out}`)
-      assert.ok(ev.some(e=>e.error),`${label} tool-abort needs error: ${r.out}`)
+      assert.ok(r.code!==0)
+      assert.match(ev.find(e=>e.error)?.error || '',new RegExp(diagnostic))
       assert.deepEqual(ev.filter(e=>e.usage).map(e=>[e.usage.input,e.usage.output]),[[7,2]],`${label} tool-abort usage`)
       assert.deepEqual(dbTotals(home),{calls:1,total:9,pending:0},`${label} tool-abort db ${JSON.stringify(dbTotals(home))}`)
     } finally{fs.rmSync(home,{recursive:true,force:true})} }
@@ -141,6 +142,10 @@ try{
     assert.match(ev.find(e=>e.done)?.text||'',/已达回复长度上限/)
   } finally{fs.rmSync(home,{recursive:true,force:true})} }
 
+  { const home=makeHome(); try{
+    const r=await runProc(home,'json-missing','agent-host.mjs',hostInput(home))
+    assert.equal(r.code,0); assert.equal(eventsOf(r.out).find(e=>e.done)?.text,'无终态理由')
+  } finally{fs.rmSync(home,{recursive:true,force:true})} }
   // 对照：正常 tool_calls 仍进次轮并实际列目录
   { const home=makeHome(); try{
     const r=await runProc(home,'sse-tool-normal','agent-host.mjs',hostInput(home))
@@ -153,6 +158,7 @@ try{
     const r=await runProc(home,'json-tool-normal','agent-host.mjs',hostInput(home))
     const ev=eventsOf(r.out)
     assert.equal(r.code,0); assert.equal(r.fetches,2)
+    assert.ok(ev.some(e=>e.fileRead),r.out)
     assert.equal(ev.find(e=>e.done)?.text,'second round')
   } finally{fs.rmSync(home,{recursive:true,force:true})} }
 
