@@ -1,0 +1,59 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import {editJailedFile,readJailedFile,writeJailedFile} from '../connections.mjs'
+const ws=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'nx-write-')))
+try{
+  const bad=Buffer.from('636166e90a5245504c4143453d6f6c640a','hex')
+  const f=path.join(ws,'encoded.txt')
+  fs.writeFileSync(f,bad)
+  assert.match(readJailedFile(ws,'encoded.txt').content,/REPLACE=old/)
+  assert.match(editJailedFile(ws,'encoded.txt','old','new').error||'',/UTF-8/)
+  assert.deepEqual(fs.readFileSync(f),bad,'non-UTF8 unrelated bytes changed')
+  const original='\uFEFF汉字 café \uFFFD\r\nREPLACE=old\r\n'
+  fs.writeFileSync(f,original)
+  fs.chmodSync(f,0o751)
+  assert.equal(editJailedFile(ws,'encoded.txt','old','$&').error,undefined)
+  assert.equal(fs.readFileSync(f,'utf8'),original.replace('old',()=>'$&'))
+  assert.equal(fs.statSync(f).mode&0o777,0o751)
+  const known=Buffer.from('ORIGINAL-CONTENT-PRESERVE')
+  for(const failure of ['write','close','rename']){
+    for(const existing of [true,false]){
+      const target=path.join(ws,'transaction.txt')
+      if(existing)fs.writeFileSync(target,known)
+      else if(fs.existsSync(target))fs.unlinkSync(target)
+      const names=fs.readdirSync(ws).sort()
+      const method=failure==='write'?'writeFileSync':failure==='close'?'closeSync':'renameSync'
+      const orig=fs[method]
+      const isStage=file=>typeof file==='string'&&file.includes('.nixia-write-')
+      const error=Object.assign(new Error('fixture I/O failure'),{code:'EIO'})
+      let injected=false
+      fs[method]=function(...args){
+        if(failure==='write'&&typeof args[0]==='string'&&(isStage(args[0])||args[0]===target)){
+          injected=true;orig.call(fs,args[0],Buffer.from('partial'));throw error
+        }
+        if(failure==='close'&&!injected){
+          injected=true;orig.apply(fs,args);throw error
+        }
+        if(failure==='rename'&&args[1]===target){injected=true;throw error}
+        return orig.apply(fs,args)
+      }
+      let r
+      try{r=writeJailedFile(ws,'transaction.txt','new content')}
+      finally{fs[method]=orig}
+      assert.equal(injected,true,failure+' fixture was not reached')
+      assert.match(r.error||'',/EIO/)
+      assert.deepEqual(fs.readdirSync(ws).sort(),names,'orphan temporary files')
+      if(existing)assert.deepEqual(fs.readFileSync(target),known,failure+' changed original')
+      else assert.equal(fs.existsSync(target),false,failure+' exposed partial file')
+    }
+  }
+  const link=path.join(ws,'alias.txt')
+  fs.writeFileSync(f,'before')
+  fs.linkSync(f,link)
+  assert.equal(writeJailedFile(ws,'encoded.txt','after').error,undefined)
+  assert.equal(fs.readFileSync(link,'utf8'),'after','hardlink semantics changed')
+  assert.equal(fs.statSync(f).ino,fs.statSync(link).ino)
+  console.log('Encoding preservation, failed write/close/rename, mode and hardlink semantics OK')
+}finally{fs.rmSync(ws,{recursive:true,force:true})}

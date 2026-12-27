@@ -1,4 +1,6 @@
 import {addAbortSignal} from 'node:stream'
+import {isUtf8} from 'node:buffer'
+import {randomUUID} from 'node:crypto'
 import {spawn,execFile,execFileSync} from 'node:child_process'
 import {promisify} from 'node:util'
 import {createInterface} from 'node:readline'
@@ -167,7 +169,7 @@ export function resolveReadTarget(baseDir,requestedPath,jailed,vmRelaxed=false){
   return {real,display:display.replace(/\\/g,'/')}
 }
 
-export function readJailedFile(workspaceReal,requestedPath,line,limit,jailed=true,maxFullBytes=262144,vmRelaxed=false){
+export function readJailedFile(workspaceReal,requestedPath,line,limit,jailed=true,maxFullBytes=262144,vmRelaxed=false,requireValidUtf8=false){
   const resolved=resolveReadTarget(workspaceReal,requestedPath,jailed,vmRelaxed)
   if(resolved.error)return resolved
   let st
@@ -179,6 +181,7 @@ export function readJailedFile(workspaceReal,requestedPath,line,limit,jailed=tru
   let raw
   try{raw=fs.readFileSync(resolved.real)}catch(e){return {error:e?.code==='EACCES'||e?.code==='EPERM'?'没有该文件的读取权限':'读取文件失败：'+(e?.code||'IO错误')}}
   if(raw.includes(0))return {error:'不支持读取二进制文件'}
+  if(requireValidUtf8&&!isUtf8(raw))return {error:'文件不是有效 UTF-8，无法无损精确编辑；请使用原编码编辑。'}
   // UTF-8 continuation bytes cannot contain LF. Decode only the requested range.
   const first=Number.isInteger(line)&&line>0?line:1
   const count=Number.isInteger(limit)&&limit>0?limit:400
@@ -468,6 +471,48 @@ function* walkSearch(resolved,q,isBlockedSearch,{skip,binaryExt}){
   return {root:resolved.display,matches,...(truncated||partial||matches.length>=40?{truncated:true,scannedFiles}:{})}
 }
 
+// Keep the old in-place behavior for targets whose inode identity/permissions
+// make replacement incompatible (hardlinks, special files, write-only paths).
+// For regular files, prepare a same-directory copy preserving OS metadata, then
+// publish only after the complete write and close both succeeded.
+function writeWholeFile(target,content){
+  let previous
+  try{previous=fs.statSync(target)}
+  catch(e){if(e?.code!=='ENOENT')throw e}
+  if(previous){
+    let canStage=previous.isFile()&&previous.nlink===1&&
+      (typeof process.getuid!=='function'||previous.uid===process.getuid())
+    if(canStage){
+      try{
+        fs.accessSync(target,fs.constants.R_OK|fs.constants.W_OK)
+        fs.accessSync(path.dirname(target),fs.constants.W_OK)
+      }catch{canStage=false}
+    }
+    if(!canStage){fs.writeFileSync(target,content,'utf8');return}
+  }
+  const temporary=path.join(path.dirname(target),'.nixia-write-'+randomUUID())
+  let created=false
+  try{
+    const fd=fs.openSync(temporary,'wx',0o666)
+    created=true
+    fs.closeSync(fd)
+    if(previous){
+      // macOS cp -p retains ACL, flags and extended attributes; ordinary
+      // POSIX mode alone is not enough for executable or tagged files.
+      const flags=process.platform==='darwin'?['-p']:['--preserve=all','--reflink=auto']
+      execFileSync('/bin/cp',[...flags,target,temporary],{stdio:'ignore'})
+      const copied=fs.statSync(temporary)
+      if(copied.mode!==previous.mode||copied.uid!==previous.uid||copied.gid!==previous.gid)
+        throw Object.assign(new Error('copy metadata mismatch'),{code:'EIO'})
+    }
+    fs.writeFileSync(temporary,content,'utf8')
+    fs.renameSync(temporary,target)
+    created=false
+  }finally{
+    if(created){try{fs.unlinkSync(temporary)}catch{}}
+  }
+}
+
 export function writeJailedFile(workspaceReal,requestedPath,content,jailed=true,vmRelaxed=false){
   if(typeof requestedPath!=='string'||!requestedPath.trim()||typeof content!=='string')return {error:'无效写入参数'}
   if(jailed && !workspaceReal)return {error:'未授权写入目录'}
@@ -514,7 +559,7 @@ export function writeJailedFile(workspaceReal,requestedPath,content,jailed=true,
   }
   if(isBlocked(target)||isBlocked(relFromBase))return {error:'已拒绝写入受保护文件'}
   try{if(fs.lstatSync(target).isSymbolicLink())return {error:'拒绝通过符号链接写入'}}catch{}
-  try{fs.writeFileSync(target,content,'utf8')}catch(e){
+  try{writeWholeFile(target,content)}catch(e){
     return {error:e?.code==='ENOSPC'?'磁盘空间不足，写入失败':e?.code==='EACCES'||e?.code==='EPERM'?'没有该路径的写入权限':'写入文件失败：'+(e?.code||'IO错误')}
   }
   return {relPath:relFromBase.replace(/\\/g,'/'),bytes:Buffer.byteLength(content,'utf8')}
@@ -523,7 +568,7 @@ export function writeJailedFile(workspaceReal,requestedPath,content,jailed=true,
 export function editJailedFile(workspaceReal,requestedPath,targetText,replacementText,jailed=true,options={}){
   if(typeof targetText!=='string'||!targetText.length||typeof replacementText!=='string')return {error:'无效编辑参数'}
   const vmRelaxed=options?.vmRelaxed===true
-  const readRes=readJailedFile(workspaceReal,requestedPath,undefined,undefined,jailed,vmRelaxed?2*1024*1024:524288,vmRelaxed)
+  const readRes=readJailedFile(workspaceReal,requestedPath,undefined,undefined,jailed,vmRelaxed?2*1024*1024:524288,vmRelaxed,true)
   if(readRes.error)return readRes
   const parts=readRes.content.split(targetText)
   const count=parts.length-1

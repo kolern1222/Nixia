@@ -1172,3 +1172,5 @@ console.log('Host quota windows honor elapsed seconds and milliseconds')
   }finally{global.setTimeout=original}
   console.log('Codex idle deadline ignores stale turns and unrelated threads')
 }
+
+await import('./write-integrity.mjs')
