@@ -17,7 +17,7 @@ struct GitChangeFile:Identifiable,Equatable {
 }
 
 enum GitDiffHelper {
-    private static func runGit(cwd:String,args:[String],timeout:Double=2.0,maxBytes:Int=2_097_152)->(code:Int32,stdout:String,truncated:Bool)? {
+    private static func runGit(cwd:String,args:[String],timeout:Double=2.0,maxBytes:Int=2_097_152,strictUTF8:Bool=false)->(code:Int32,stdout:String,truncated:Bool)? {
         guard FileManager.default.isExecutableFile(atPath:"/usr/bin/git") else{return nil}
         let proc=Process()
         proc.executableURL=URL(fileURLWithPath:"/usr/bin/git")
@@ -31,6 +31,10 @@ enum GitDiffHelper {
         let output=ProcessOutput.drain(proc,streams:[(pipe.fileHandleForReading,maxBytes)])[0]
         proc.waitUntilExit()
         deadline.cancel()
+        if strictUTF8 {
+            guard let text=String(data:output.data,encoding:.utf8) else{return nil}
+            return (proc.terminationStatus,text,output.truncated)
+        }
         return (proc.terminationStatus,String(decoding:output.data,as:UTF8.self),output.truncated)
     }
 
@@ -80,8 +84,7 @@ enum GitDiffHelper {
 
     // Parse -z output so tabs, quotes, newlines and literal arrows stay in paths.
     private static func records(_ root:String,_ args:[String])->[String]? {
-        guard let raw=runGit(cwd:root,args:args),raw.code==0,!raw.truncated,
-              !raw.stdout.contains("\u{FFFD}") else{return nil}
+        guard let raw=runGit(cwd:root,args:args,strictUTF8:true),raw.code==0,!raw.truncated else{return nil}
         return raw.stdout.split(separator:"\0").map(String.init)
     }
 
@@ -93,13 +96,17 @@ enum GitDiffHelper {
     }
 
     static func loadChanges(_ root:String,baseRef:String?=nil,vmRelaxed:Bool=false)->[GitChangeFile] {
+        readChanges(root,baseRef:baseRef,vmRelaxed:vmRelaxed) ?? []
+    }
+
+    static func readChanges(_ root:String,baseRef:String?=nil,vmRelaxed:Bool=false)->[GitChangeFile]? {
         let isBlocked:(String)->Bool = vmRelaxed ? FileLinkResolver.isCoreProtected : FileLinkResolver.isSensitive
         let origin=URL(fileURLWithPath:root).standardizedFileURL.resolvingSymlinksInPath().path
         guard let identity=Coordinator.repositoryIdentity(origin),
-              let status=records(root,["status","--porcelain=v1","-z","-uall"]) else{return []}
+              let status=records(root,["status","--porcelain=v1","-z","-uall"]) else{return nil}
         var base:String?
         if let ref=baseRef,!ref.isEmpty {
-            guard let tree=resolvedTree(root,ref:ref) else{return []}
+            guard let tree=resolvedTree(root,ref:ref) else{return nil}
             base=tree
         }
         var counts:[String:(Int,Int)]=[:]
@@ -130,7 +137,7 @@ enum GitDiffHelper {
                                        oldPath:old,sourceRoot:origin,comparisonBase:baseRef.flatMap{$0.isEmpty ? nil:$0},comparisonTree:base,sourceIdentity:identity))
         }
         if let base {
-            guard let fields=records(root,["diff","--name-status","-z","-M",base,"--"]) else{return []}
+            guard let fields=records(root,["diff","--name-status","-z","-M",base,"--"]) else{return nil}
             var it=fields.makeIterator()
             while let code=it.next(),let first=it.next(){
                 if code.hasPrefix("R") || code.hasPrefix("C"){
@@ -141,9 +148,11 @@ enum GitDiffHelper {
         }
         var it=status.makeIterator()
         while let row=it.next(){
-            let code=String(row.prefix(2))
+            let bytes=row.utf8
+            guard bytes.count>=4 else{return nil}
+            let code=String(decoding:bytes.prefix(2),as:UTF8.self)
             let previous=(code.contains("R") || code.contains("C")) ? it.next():nil
-            if base==nil || code=="??" {append(String(row.dropFirst(3)),code,code.contains("R") ? previous:nil)}
+            if base==nil || code=="??" {append(String(decoding:bytes.dropFirst(3),as:UTF8.self),code,code.contains("R") ? previous:nil)}
         }
         return items
     }

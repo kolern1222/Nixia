@@ -622,3 +622,15 @@ do {
     assert(controller.selectedDiffPath==nil && controller.selectedDiffText.isEmpty)
     controller.closePane()
 }
+
+do {
+    let root=directory.appendingPathComponent("git-status-unicode")
+    try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
+    assert(gitWT(root.path,["init"]).code==0)
+    assert(GitDiffHelper.readChanges(root.path)?.isEmpty==true)
+    let names=["\u{FFFD}-valid.txt","\u{0301}-leading.txt"]
+    for name in names {try "x".write(to:root.appendingPathComponent(name),atomically:true,encoding:.utf8)}
+    let rows=GitDiffHelper.readChanges(root.path)!
+    assert(Set(rows.map(\.path))==Set(names))
+    assert(GitDiffHelper.readChanges(root.path,baseRef:"missing")==nil)
+}

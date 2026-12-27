@@ -187,7 +187,17 @@ final class WorkbenchController:ObservableObject {
                 return
             }
             let branch=GitDiffHelper.branchName(root)
-            let files=GitDiffHelper.loadChanges(root,baseRef:activeBase,vmRelaxed:relaxed)
+            guard let files=GitDiffHelper.readChanges(root,baseRef:activeBase,vmRelaxed:relaxed) else{
+                DispatchQueue.main.async{
+                    guard let self,self.gitRefreshTicket==ticket else{return}
+                    self.diffLoadTicket=UUID()
+                    self.gitRoot=root;self.gitBranch=branch;self.gitChanges=[]
+                    self.selectedDiffPath=nil;self.selectedDiffText=""
+                    self.gitError="未能完整读取 Git 变更，请检查仓库和比较基线后刷新。"
+                    self.gitLoading=false
+                }
+                return
+            }
             let pick=files.first(where:{$0.path==keepPath}) ?? files.first
             let diff=pick.map{GitDiffHelper.loadDiff(root,file:$0,baseRef:activeBase)} ?? ""
             DispatchQueue.main.async{

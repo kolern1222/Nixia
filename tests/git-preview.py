@@ -42,3 +42,14 @@ with tempfile.TemporaryDirectory() as root:
     assert diff(tree).returncode==0 and not diff(tree).stdout
     assert b'-tracked change' in diff().stdout
     print('Pinned empty diff differs from index comparison OK')
+
+with tempfile.TemporaryDirectory() as root:
+    assert git('init','-q').returncode==0
+    assert git('status','--porcelain=v1','-z','-uall').stdout==b''
+    for name in ('\ufffd-valid.txt','\u0301-leading.txt'):
+        Path(root,name).write_text('sample')
+    status=git('status','--porcelain=v1','-z','-uall')
+    assert status.returncode==0
+    assert {entry[3:].decode() for entry in status.stdout.split(b'\0') if entry}=={'\ufffd-valid.txt','\u0301-leading.txt'}
+    assert git('rev-parse','--verify','--end-of-options','missing^{tree}').returncode!=0
+    print('Git UTF-8 paths and failed base lookup distinguished from empty status')
