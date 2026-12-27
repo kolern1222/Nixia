@@ -3,6 +3,7 @@ import {execFileSync} from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import {pathToFileURL} from 'node:url'
 const home=fs.mkdtempSync(path.join(os.tmpdir(),'nx-daily-'))
 try {
   const dir=path.join(home,'sessions')
@@ -27,7 +28,11 @@ try {
     assert.equal(getSnapshot({codexHome:home,persistCache:false}).today.total,4)
     assert.equal(reads,4)
   } finally {fs.openSync=open}
-  const show=(file,days)=>JSON.parse(execFileSync(process.execPath,[file,'daily','--codex-home',home,'--days',String(days)],{env:{HOME:home},encoding:'utf8'}))
+  const show=(file,days)=>{
+    const stdout=execFileSync(process.execPath,[file,'daily','--codex-home',home,'--days',String(days)],{env:{HOME:home},encoding:'utf8'})
+    assert.ok(stdout.trim(),'telemetry CLI returned no JSON for '+path.basename(file))
+    return JSON.parse(stdout)
+  }
   for(const count of [7,14,30,126]){
     const daily=show('scripts/telemetry.mjs',count)
     assert.equal(daily.series.length,count)
@@ -48,6 +53,29 @@ try {
   const copy=path.join(home,'夜间 #1.mjs')
   fs.copyFileSync('scripts/telemetry.mjs',copy)
   assert.equal(show(copy,7).summary30d.total,18)
+  // macOS temp folders can be addressed through /var -> /private/var;
+  // reproduce the same ESM canonical-path mismatch explicitly on any POSIX host.
+  const realDir=path.join(home,'real scripts')
+  const aliasDir=path.join(home,'alias scripts')
+  fs.mkdirSync(realDir)
+  fs.copyFileSync(copy,path.join(realDir,path.basename(copy)))
+  fs.symlinkSync(realDir,aliasDir,'dir')
+  const aliasedCopy=path.join(aliasDir,path.basename(copy))
+  assert.equal(show(aliasedCopy,7).summary30d.total,18)
+  const fileLink=path.join(home,'CLI #alias.mjs')
+  fs.symlinkSync(copy,fileLink)
+  assert.equal(show(fileLink,7).summary30d.total,18)
+  // Importing the same module via a link must not run its CLI. Exercise both
+  // ordinary import and a missing argv[1] without relaxing the output assertion.
+  const moduleURL=JSON.stringify(pathToFileURL(fileLink).href)
+  const wrapper=path.join(home,'import wrapper.mjs')
+  fs.writeFileSync(wrapper,'await import('+moduleURL+'); process.stdout.write("import only");')
+  assert.equal(execFileSync(process.execPath,[wrapper,'daily','--codex-home',home],{env:{HOME:home},encoding:'utf8'}),'import only')
+  for(const argv of [undefined,path.join(home,'absent entry.mjs')]){
+    const code='process.argv[1]='+JSON.stringify(argv)+'; await import('+moduleURL+'); process.stdout.write("import only");'
+    assert.equal(execFileSync(process.execPath,['--input-type=module','-e',code],{env:{HOME:home},encoding:'utf8'}),'import only')
+  }
+  console.log('Telemetry CLI path aliases, Unicode/# and import-only behavior OK')
 }finally{fs.rmSync(home,{recursive:true,force:true})}
 
 {

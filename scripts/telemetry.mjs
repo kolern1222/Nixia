@@ -603,8 +603,20 @@ export function getSnapshot(options = {}) {
   };
 }
 
-// CLI entrypoint
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// CLI entrypoint. Node resolves ESM paths through symlinks (e.g. macOS
+// /var -> /private/var), while argv[1] can retain the path used to invoke it.
+function isCliEntry() {
+  if (!process.argv[1]) return false;
+  const invoked = path.resolve(process.argv[1]);
+  const modulePath = fileURLToPath(import.meta.url);
+  if (invoked === modulePath) return true;
+  try {
+    return fs.realpathSync(invoked) === fs.realpathSync(modulePath);
+  } catch {
+    return false;
+  }
+}
+if (isCliEntry()) {
   const cmd = process.argv[2] || 'snapshot';
   let codexHome = '';
   let days = 126;
