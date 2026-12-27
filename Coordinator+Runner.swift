@@ -492,9 +492,8 @@ extension Coordinator {
 
     private func receiveStep(_ stepId:UUID,_ event:HostEvent,_ dropped:HostDropSummary){
         func finish(_ status:Outcome,_ message:String) {completeStep(stepId,status:status,message:dropped.annotate(message))}
-        guard let jobId=runningJobIds[stepId] else{return}
         if let error=event.error {
-            if runningRunners[stepId] == .brain,let usage=event.usage {
+            if let jobId=runningJobIds[stepId],runningRunners[stepId] == .brain,let usage=event.usage {
                 mutateJob(jobId){target in
                     guard let i=target.steps.firstIndex(where:{$0.id==stepId}) else{return}
                     target.steps[i].usage=progressUsage(stepId,runner:.brain,usage:usage)
@@ -502,6 +501,7 @@ extension Coordinator {
             }
             finish(.failed,error);return
         }
+        guard let jobId=runningJobIds[stepId] else{return}
         var updatedStep:RelayStep?
         var nextPhase=event.phase
         let updatedJob=mutateJob(jobId){target in

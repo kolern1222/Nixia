@@ -505,7 +505,9 @@ function writeWholeFile(target,content){
       if(copied.mode!==previous.mode||copied.uid!==previous.uid||copied.gid!==previous.gid)
         throw Object.assign(new Error('copy metadata mismatch'),{code:'EIO'})
     }
-    fs.writeFileSync(temporary,content,'utf8')
+    const contentFd=fs.openSync(temporary,'w')
+    try{fs.writeFileSync(contentFd,content,'utf8')}
+    finally{fs.closeSync(contentFd)}
     fs.renameSync(temporary,target)
     created=false
   }finally{

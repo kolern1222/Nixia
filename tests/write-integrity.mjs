@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import {execFileSync} from 'node:child_process'
 import {editJailedFile,readJailedFile,writeJailedFile} from '../connections.mjs'
 const ws=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'nx-write-')))
 try{
@@ -14,9 +15,13 @@ try{
   const original='\uFEFF汉字 café \uFFFD\r\nREPLACE=old\r\n'
   fs.writeFileSync(f,original)
   fs.chmodSync(f,0o751)
+  if(process.platform==='darwin')
+    execFileSync('/usr/bin/xattr',['-w','com.nixia.fixture','metadata retained',f])
   assert.equal(editJailedFile(ws,'encoded.txt','old','$&').error,undefined)
   assert.equal(fs.readFileSync(f,'utf8'),original.replace('old',()=>'$&'))
   assert.equal(fs.statSync(f).mode&0o777,0o751)
+  if(process.platform==='darwin')
+    assert.equal(execFileSync('/usr/bin/xattr',['-p','com.nixia.fixture',f],{encoding:'utf8'}).trim(),'metadata retained')
   const known=Buffer.from('ORIGINAL-CONTENT-PRESERVE')
   for(const failure of ['write','close','rename']){
     for(const existing of [true,false]){
@@ -28,12 +33,18 @@ try{
       const orig=fs[method]
       const isStage=file=>typeof file==='string'&&file.includes('.nixia-write-')
       const error=Object.assign(new Error('fixture I/O failure'),{code:'EIO'})
-      let injected=false
+      let injected=false,stageFd
+      const originalOpen=fs.openSync
+      fs.openSync=function(file,flag,...rest){
+        const fd=originalOpen.call(fs,file,flag,...rest)
+        if(isStage(file)&&flag==='w')stageFd=fd
+        return fd
+      }
       fs[method]=function(...args){
-        if(failure==='write'&&typeof args[0]==='string'&&(isStage(args[0])||args[0]===target)){
+        if(failure==='write'&&(args[0]===stageFd||args[0]===target)){
           injected=true;orig.call(fs,args[0],Buffer.from('partial'));throw error
         }
-        if(failure==='close'&&!injected){
+        if(failure==='close'&&!injected&&args[0]===stageFd){
           injected=true;orig.apply(fs,args);throw error
         }
         if(failure==='rename'&&args[1]===target){injected=true;throw error}
@@ -41,7 +52,7 @@ try{
       }
       let r
       try{r=writeJailedFile(ws,'transaction.txt','new content')}
-      finally{fs[method]=orig}
+      finally{fs[method]=orig;fs.openSync=originalOpen}
       assert.equal(injected,true,failure+' fixture was not reached')
       assert.match(r.error||'',/EIO/)
       assert.deepEqual(fs.readdirSync(ws).sort(),names,'orphan temporary files')
