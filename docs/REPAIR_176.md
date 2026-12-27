@@ -13,3 +13,9 @@
 **日志轮转的目标平台测试**：macOS workspace-check 中新增本地临时日志夹具，先置 270,000 字节再并行追加 64 个唯一标记，断言轮转后每个标记各保留一次。生产与测试走同一个加锁写入方法，测试使用临时文件。此测试源码已加入，Linux 未运行。
 
 **其余原生覆盖**：已有的延迟停止夹具在收到 SIGTERM 后插入坏行，原断言继续检查 stopped、尾片与用量，并检查 SQLite note 有 1 条解码失败。坏行成功、显式错误与 EOF 另通过 submit 到本地 mock 的流程断言，含重新读库。历史维护记录已区分旧行为、源码核对、真实 rg、规则转写与未跑的真实 SwiftUI。不得将 Linux portable 的 compiler simulated 结果表述为构建成功。
+
+## 183 — 真实 Mac CI 发现的新增测试编译问题
+
+冻结 182 的首次私有 GitHub Mac CI 已完成生产 `bash build.sh`，真实 SwiftUI 应用编译、临时 ad-hoc 签名及打包成功（1m56s）；但 Native workspace mock regressions 步骤未通过，编译器在新增时间轴测试的复杂 map / 联合 assert 推断表达式报 “the compiler is unable to type-check this expression in reasonable time”。没有证据表明生产代码因此需要改动。
+
+183 只修改该新增测试：核对 JobModels.swift 中 ToolTrace 的 String ID/kind/title/status，String? detail/output，Int? exitCode/durationMs，成员顺序及 Equatable；改用明确类型、逐项构造和六条独立断言。以原多次 filter/last/compactMap/reduce 口径为独立预期，保留所有 0/1/6/159/160/161 条目边界和 nil、unknown、最后 running 等覆盖。其余测试、生产 Swift/Node 文件保持 182 字节不变。真实 Mac 测试需在下一轮 CI 重跑；Linux 的 portable 不能作为 native 编译通过的依据。

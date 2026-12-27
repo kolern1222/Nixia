@@ -639,15 +639,35 @@ do {
 
 // Render aggregate values are computed outside SwiftUI, including unknown-kind duration.
 do {
-    let kinds=["read","search","edit","write","command","unknown"]
-    let states=["failed","done","running"]
-    for count in [0,1,6,159,160,161] {
-        let rows=(0..<count).map{i in ToolTrace(id:String(i),kind:kinds[i%6],title:"t",durationMs:i%4==0 ? nil:i,status:states[i%3])}
-        let s=ToolTimelineSummary(rows)
-        assert(s.failCount==rows.filter{$0.status=="failed"}.count && s.runningTrace==rows.last{$0.status=="running"})
-        assert(s.readN==rows.filter{["read","search"].contains($0.kind)}.count)
-        assert(s.editN==rows.filter{["write","edit"].contains($0.kind)}.count)
-        assert(s.cmdN==rows.filter{$0.kind=="command"}.count && s.totalMs==rows.compactMap(\.durationMs).reduce(0,+))
+    let kinds: [String] = ["read","search","edit","write","command","unknown"]
+    let states: [String] = ["failed","done","running"]
+    let counts: [Int] = [0,1,6,159,160,161]
+    for count in counts {
+        var rows: [ToolTrace] = []
+        for i in 0..<count {
+            let id: String = String(i)
+            let kind: String = kinds[i % kinds.count]
+            let status: String = states[i % states.count]
+            let duration: Int? = i % 4 == 0 ? nil : i
+            let row = ToolTrace(id:id,kind:kind,title:"t",detail:nil,output:nil,
+                                exitCode:nil,durationMs:duration,status:status)
+            rows.append(row)
+        }
+        let summary = ToolTimelineSummary(rows)
+        // Keep the reference calculations independent of the production single-pass helper.
+        let expectedFailures: Int = rows.filter { $0.status == "failed" }.count
+        let expectedRunning: ToolTrace? = rows.last { $0.status == "running" }
+        let expectedReads: Int = rows.filter { $0.kind == "read" || $0.kind == "search" }.count
+        let expectedEdits: Int = rows.filter { $0.kind == "write" || $0.kind == "edit" }.count
+        let expectedCommands: Int = rows.filter { $0.kind == "command" }.count
+        let durations: [Int] = rows.compactMap { $0.durationMs }
+        let expectedTotal: Int = durations.reduce(0) { accumulated, next in accumulated + next }
+        assert(summary.failCount == expectedFailures)
+        assert(summary.runningTrace == expectedRunning)
+        assert(summary.readN == expectedReads)
+        assert(summary.editN == expectedEdits)
+        assert(summary.cmdN == expectedCommands)
+        assert(summary.totalMs == expectedTotal)
     }
 }
 
