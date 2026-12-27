@@ -13,31 +13,54 @@ function extractJSONObject(raw, {allowMultiHoldOnly = false} = {}) {
     const direct = JSON.parse(stripped)
     if (direct && typeof direct === 'object' && !Array.isArray(direct)) return direct
   } catch {}
-  const found = []
-  let depth = 0, start = -1, inString = false, escaped = false
-  for (let i = 0; i < s.length; i++) {
-    const ch = s[i]
-    if (inString) {
-      if (escaped) { escaped = false; continue }
-      if (ch === '\\') { escaped = true; continue }
-      if (ch === '"') inString = false
-      continue
-    }
-    if (ch === '"' && depth > 0) { inString = true; continue }
-    if (ch === '{') {
-      if (depth === 0) start = i
-      depth++
-    } else if (ch === '}' && depth > 0) {
-      depth--
-      if (depth === 0 && start >= 0) {
-        try {
-          const obj = JSON.parse(s.slice(start, i + 1))
-          if (obj && typeof obj === 'object' && !Array.isArray(obj)) found.push(obj)
-        } catch {}
-        start = -1
+  // Scan balanced objects in source order. Fenced blocks get their own
+  // boundaries so an ordinary unmatched brace in outside prose cannot
+  // swallow a later report. Real JSON strings may themselves contain fences.
+  function scan(source){
+    const objects=[]
+    let depth=0,start=-1,inString=false,escaped=false
+    for(let i=0;i<source.length;i++){
+      const ch=source[i]
+      if(inString){
+        if(escaped){escaped=false;continue}
+        if(ch==='\\'){escaped=true;continue}
+        if(ch==='"')inString=false
+        continue
+      }
+      if(ch==='"'&&depth>0){inString=true;continue}
+      if(ch==='{'){if(depth===0)start=i;depth++}
+      else if(ch==='}'&&depth>0){
+        depth--
+        if(depth===0&&start>=0){
+          try{
+            const value=JSON.parse(source.slice(start,i+1))
+            if(value&&typeof value==='object'&&!Array.isArray(value))objects.push({value,start,end:i+1})
+          }catch{}
+          start=-1
+        }
       }
     }
+    return objects
   }
+  const whole=scan(s)
+  const tokens=[]
+  let spanIndex=0
+  for(const token of s.matchAll(/\x60{3}(?:json)?/gi)){
+    while(spanIndex<whole.length&&whole[spanIndex].end<=token.index)spanIndex++
+    const span=whole[spanIndex]
+    if(span&&span.start<=token.index&&token.index<span.end)continue
+    tokens.push(token)
+  }
+  const found=[]
+  const append=segment=>{for(const object of scan(segment))found.push(object.value)}
+  let cursor=0
+  for(let i=0;i+1<tokens.length;i+=2){
+    const open=tokens[i],close=tokens[i+1]
+    append(s.slice(cursor,open.index))
+    append(s.slice(open.index+open[0].length,close.index))
+    cursor=close.index+close[0].length
+  }
+  append(s.slice(cursor))
   if (found.length === 1) return found[0]
   if (found.length > 1 && allowMultiHoldOnly && found[0]?.verdict === 'hold') return found[0]
   return null

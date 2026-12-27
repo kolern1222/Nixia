@@ -29,12 +29,18 @@ async function solve(review,verify,expected,expectedCalls){
 }
 if(process.argv[2]!=='issues'){
   await solve(fenced(ready)+'\nCorrection:\n'+fenced(hold),bare(pass),'reject',0)
+  await solve(fenced(ready)+'\nCorrection for syntax {\n'+fenced(hold),bare(pass),'reject',0)
+  await solve('Prose with non-JSON unmatched brace {\n'+fenced(ready),bare(pass),'pass',1)
   await solve(fenced(ready)+'\n'+bare(hold),bare(pass),'reject',0)
   await solve(bare(ready)+'\n'+fenced(hold),bare(pass),'reject',0)
   await solve(fenced(hold)+'\n'+fenced(ready),bare(pass),'hold',0)
   await solve(fenced(ready)+'\nOnly one result',fenced(pass),'pass',1)
   await solve(bare(ready),fenced(pass)+'\nCorrection:\n'+fenced(fail),'uncertain',1)
+  await solve(bare(ready),fenced(pass)+'\nCorrection for syntax {\n'+fenced(fail),'uncertain',1)
+  await solve(bare(ready),'Prose with unmatched brace {\n'+fenced(pass),'pass',1)
   await solve(bare(ready),fenced(pass)+'\n'+bare(fail),'uncertain',1)
+  const ticks=String.fromCharCode(96,96,96)
+  await solve('read result: '+bare({...ready,review:'example '+ticks+'json '+ticks}),bare(pass),'pass',1)
   await solve(bare(ready),bare(pass)+'\n'+fenced(fail),'uncertain',1)
   console.log('Brain multiple fenced/bare reports and hold compatibility OK')
 }
