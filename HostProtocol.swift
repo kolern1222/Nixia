@@ -141,3 +141,34 @@ enum HostEventReader {
         deliver(pending)
     }
 }
+
+// Shared by foreground runs and background title jobs. Rotation and append
+// are one transaction for all writers in this app process.
+enum HostErrorLog {
+    private static let lock=NSLock()
+    static func append(_ hint:String){
+        lock.lock()
+        defer {lock.unlock()}
+        let fm=FileManager.default
+        guard let logsRoot=fm.urls(for:.libraryDirectory,in:.userDomainMask).first?.appendingPathComponent("Logs/NixiaPublic",isDirectory:true) else{return}
+        try? fm.createDirectory(at:logsRoot,withIntermediateDirectories:true)
+        let fileURL=logsRoot.appendingPathComponent("agent-host.log")
+        let line="[\(ISO8601DateFormatter().string(from:Date()))] \(hint)\n"
+        guard let data=line.data(using:.utf8) else{return}
+        if let attrs=try? fm.attributesOfItem(atPath:fileURL.path),
+           let size=(attrs[.size] as? NSNumber)?.intValue,size>262_144,
+           let existing=BoundedFile.tail(fileURL,limit:131_072) {
+            do {
+                try (existing+data).write(to:fileURL,options:.atomic)
+                return
+            } catch { /* Fall through to append if rotation failed. */ }
+        }
+        if fm.fileExists(atPath:fileURL.path),let fh=try? FileHandle(forWritingTo:fileURL) {
+            _ = try? fh.seekToEnd()
+            try? fh.write(contentsOf:data)
+            try? fh.close()
+        } else {
+            try? data.write(to:fileURL,options:.atomic)
+        }
+    }
+}

@@ -136,37 +136,13 @@ extension Coordinator {
         return "已查看：\(path)"
     }
 
-    private static func appendHostErrorLog(_ hint:String){
-        let fm=FileManager.default
-        guard let logsRoot=fm.urls(for:.libraryDirectory,in:.userDomainMask).first?.appendingPathComponent("Logs/NixiaPublic",isDirectory:true) else{return}
-        try? fm.createDirectory(at:logsRoot,withIntermediateDirectories:true)
-        let fileURL=logsRoot.appendingPathComponent("agent-host.log")
-        let line="[\(ISO8601DateFormatter().string(from:Date()))] \(hint)\n"
-        guard let data=line.data(using:.utf8) else{return}
-        if let attrs=try? fm.attributesOfItem(atPath:fileURL.path),
-           let size=(attrs[.size] as? NSNumber)?.intValue,size>262_144,
-           let existing=BoundedFile.tail(fileURL,limit:131_072) {
-            do {
-                try (existing+data).write(to:fileURL,options:.atomic)
-                return
-            } catch { /* Fall through to append if rotation failed. */ }
-        }
-        if fm.fileExists(atPath:fileURL.path),let fh=try? FileHandle(forWritingTo:fileURL) {
-            _ = try? fh.seekToEnd()
-            try? fh.write(contentsOf:data)
-            try? fh.close()
-        } else {
-            try? data.write(to:fileURL,options:.atomic)
-        }
-    }
-
     func startStep(_ stepId:UUID,ticket id:UUID,plan:Plan,context:[ContextItemPayload]?,files:[FileItemPayload]?,images:[ImageItemPayload]?=nil,stopAfterStage:Int?,resume:ResumePayload?,bypassQuota:Bool=false){
         let p=pet.process("agent-host"),out=Pipe(),errPipe=Pipe(),input=Pipe()
         let registeredJobId=runningJobIds[stepId]
         let targetJobId=registeredJobId ?? ([job]+jobs).first(where:{$0.steps.contains{$0.id==stepId}})?.id
         guard let targetJobId,
               let targetJob=(job.id == targetJobId) ? job : jobs.first(where:{$0.id==targetJobId}) else{
-            Self.appendHostErrorLog("startStep target job unresolved step=\(stepId.uuidString)")
+            HostErrorLog.append("startStep target job unresolved step=\(stepId.uuidString)")
             completeStep(stepId,status:.failed,message:"未找到该步骤所属任务，已停止以避免在错误工作区执行。")
             return
         }
@@ -249,7 +225,7 @@ extension Coordinator {
             HostEventReader.read(file,process:p,limit:2500000,onDrop:{reason in
                 DispatchQueue.main.async{
                     guard self.runningTickets[stepId]==id else{return}
-                    Self.appendHostErrorLog("dropped host event reason=\(reason) step=\(stepId.uuidString)")
+                    HostErrorLog.append("dropped host event reason=\(reason) step=\(stepId.uuidString)")
                     if let jid=self.runningJobIds[stepId],self.job.id==jid {self.banner="本地连接返回的数据无法解析（\(reason)），已记录日志。"}
                 }
             }){ event in
@@ -301,7 +277,7 @@ extension Coordinator {
                     }
                     let msg:String
                     if !errHint.isEmpty {
-                        Self.appendHostErrorLog("exit=\(p.terminationStatus) runner=\(plan.runner.rawValue) \(errHint)")
+                        HostErrorLog.append("exit=\(p.terminationStatus) runner=\(plan.runner.rawValue) \(errHint)")
                         msg="连接意外结束（\(errHint)），请核对是否执行。"
                     } else {
                         msg="连接意外结束，请核对是否执行。"

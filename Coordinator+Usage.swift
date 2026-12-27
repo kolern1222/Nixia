@@ -301,7 +301,7 @@ extension Coordinator {
                     }
                 }catch{droppedTitleLines+=1}
             }
-            if droppedTitleLines>0 {Self.appendHostErrorLog("auxiliary title dropped lines=\(droppedTitleLines)")}
+            if droppedTitleLines>0 {HostErrorLog.append("auxiliary title dropped lines=\(droppedTitleLines)")}
             let finalTitle=smartTitle.trimmingCharacters(in:.whitespacesAndNewlines)
             guard !finalTitle.isEmpty || titleUsage != nil else{return}
             DispatchQueue.main.async{[weak self] in
