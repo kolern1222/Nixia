@@ -63,8 +63,8 @@ export function composeWithContext(text, context, files) {
     const fBlocks=[]
     for (const f of files.slice(0,12)) {
       if (!f || typeof f.content!=='string' || !f.content.trim() || fRemain<=100) continue
-      const name=String(f.path||f.name||'文件').slice(0,180)
-      const body=f.content.slice(0,Math.min(131072,fRemain))
+      const name=textPrefix(String(f.path||f.name||'文件'),180)
+      const body=textPrefix(f.content,Math.min(131072,fRemain))
       fRemain-=body.length
       fBlocks.push(`[本机文件 · ${name}]\n\`\`\`\n${body}\n\`\`\``)
     }
@@ -95,7 +95,7 @@ export function composeWithContext(text, context, files) {
       const pinnedLeft = Math.max(0, 10000 - pinnedUsed)
       const cap = Math.min(6000, pinnedLeft, remaining)
       if (cap <= 80) continue
-      const body = entry.item.text.trim().slice(0, cap)
+      const body = textPrefix(entry.item.text.trim(), cap)
       pinnedUsed += body.length
       remaining -= body.length
       selected.push({idx: entry.idx, item: entry.item, body})
@@ -105,13 +105,13 @@ export function composeWithContext(text, context, files) {
       const entry = items[k]
       if (isPinned(entry.item)) continue
       if (remaining <= 80) break
-      const body = entry.item.text.trim().slice(0, Math.min(6000, remaining))
+      const body = textPrefix(entry.item.text.trim(), Math.min(6000, remaining))
       remaining -= body.length
       selected.push({idx: entry.idx, item: entry.item, body})
     }
     selected.sort((a, b) => a.idx - b.idx)
     const blocks = selected.map((s, i) => {
-      const header = `[参考 ${i + 1} · ${String(s.item.speaker || '前序模型').slice(0, 40)}${s.item.label ? ' · ' + String(s.item.label).slice(0, 40) : ''}]`
+      const header = `[参考 ${i + 1} · ${textPrefix(String(s.item.speaker || '前序模型'), 40)}${s.item.label ? ' · ' + textPrefix(String(s.item.label), 40) : ''}]`
       return header + '\n' + s.body
     })
     if (blocks.length) {
@@ -138,7 +138,7 @@ function validateImages(rawImages,vmRelaxed=false){
       const ext=path.extname(real).toLowerCase()
       const inferred=ext==='.jpg'||ext==='.jpeg'?'image/jpeg':ext==='.webp'?'image/webp':ext==='.gif'?'image/gif':'image/png'
       const mime=typeof item.mimeType==='string'&&item.mimeType.startsWith('image/')?item.mimeType:inferred
-      valid.push({path:real,mimeType:mime,name:String(item.name||path.basename(real)).slice(0,120)})
+      valid.push({path:real,mimeType:mime,name:textPrefix(String(item.name||path.basename(real)),120)})
     }catch{}
   }
   return valid
@@ -160,7 +160,7 @@ export async function run(input,emit,transport=connect,signal,internal=false,sha
       system:'你是任务标题助手。用 6 到 16 个中文字符为下面对话拟定一个简洁精准的标题，不要标点、引号或前缀，只输出标题本身。'
     })
     if(r.error)throw new Notice(r.error)
-    const cleaned=String(r.text||'').replace(/[\r\n"“”'‘’《》【】`]+/g,'').replace(/^(?:标题|名称)[:：]\s*/,'').trim().slice(0,24)
+    const cleaned=textPrefix(String(r.text||'').replace(/[\r\n"“”'‘’《》【】`]+/g,'').replace(/^(?:标题|名称)[:：]\s*/,'').trim(),24)
     check(cleaned,'未生成有效标题。')
     return {text:cleaned,...(r.usage?{usage:r.usage}:{})}
   }
@@ -368,7 +368,7 @@ export async function run(input,emit,transport=connect,signal,internal=false,sha
           res=editJailedFile(base,args?.path,args?.target,args?.replacement,writeJailed,{replaceAll:args?.replace_all===true,vmRelaxed})
           if(!res.error)dsRecord('编辑: '+res.relPath,res.bytes)
         }else if(name==='run_command' && isTurbo){
-          dsRecord('命令: '+String(args?.command||'').slice(0,80))
+          dsRecord('命令: '+textPrefix(String(args?.command||''),80))
           const reqSec=Number.isFinite(args?.timeout_sec)?Number(args.timeout_sec):90
           const timeoutMs=Math.min(300000,Math.max(5000,reqSec*1000))
           res=await runShellTurbo(base,args?.command,args?.cwd,{
@@ -480,7 +480,7 @@ export async function run(input,emit,transport=connect,signal,internal=false,sha
     }
     if(method==='nixia/permission_denied' && p?.reason){
       deniedPermission=String(p.reason)
-      recordRead('拦截: '+String(p.title||p.reason).slice(0,80),0)
+      recordRead('拦截: '+textPrefix(String(p.title||p.reason),80),0)
       toolTracker.record({
         id:`deny-${++fsToolSeq}`,
         kind:'tool',
@@ -498,7 +498,7 @@ export async function run(input,emit,transport=connect,signal,internal=false,sha
         if(u?.sessionUpdate==='agent_message_chunk' && u.content?.type==='text')
           append(u.content.text)
         else if(u?.sessionUpdate==='tool_call' && (u.title||u.toolCallId)){
-          if(u.title)recordRead('工具: '+String(u.title).slice(0,80),0)
+          if(u.title)recordRead('工具: '+textPrefix(String(u.title),80),0)
           toolTracker.record({
             id:String(u.toolCallId||`acp-${++fsToolSeq}`),
             kind:mapToolKind(u.kind||u.title),
@@ -553,7 +553,7 @@ export async function run(input,emit,transport=connect,signal,internal=false,sha
       })
     }
     if(method==='item/completed' && p.item?.type==='commandExecution' && typeof p.item.command==='string'){
-      recordRead((isTurbo?'命令: ':'只读命令: ')+p.item.command.slice(0,80),0)
+      recordRead((isTurbo?'命令: ':'只读命令: ')+textPrefix(p.item.command,80),0)
       const st=typeof p.item.exitCode==='number'&&p.item.exitCode!==0?'failed':toolStatus(p.item.status,'done')
       toolTracker.record({
         id:String(p.item.id||`cmd-${++fsToolSeq}`),
@@ -571,7 +571,7 @@ export async function run(input,emit,transport=connect,signal,internal=false,sha
       const diffs=[]
       for(const ch of p.item.changes.slice(0,8)){
         if(typeof ch?.path==='string'){
-          recordRead('改动: '+ch.path.slice(0,80),0)
+          recordRead('改动: '+textPrefix(ch.path,80),0)
           paths.push(ch.path)
         }
         if(typeof ch?.diff==='string' && ch.diff.trim()){

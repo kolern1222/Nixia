@@ -1087,3 +1087,21 @@ console.log('Host quota windows honor elapsed seconds and milliseconds')
   assert.deepEqual(deltas,[])
   console.log('Codex pending start cancellation closes before the RPC reply')
 }
+
+{
+  const fixture=fake(), reads=[]
+  const command='x'.repeat(79)+'🌃', path='y'.repeat(78)+'🌃z'
+  const transport=(kind,emit,options)=>fixture.transport(kind,msg=>{
+    emit(msg)
+    if(msg.method==='turn/started'){
+      for(const item of [
+        {type:'commandExecution',id:'cmd',command,exitCode:0},
+        {type:'fileChange',id:'edit',changes:[{path}]}
+      ])emit({method:'item/completed',params:{...msg.params,item}})
+    }
+  },options)
+  const result=await run({kind:'codex',action:'run',text:'示例'},e=>{if(e.fileRead)reads.push(e.fileRead.path)},transport)
+  assert.deepEqual(reads,['只读命令: '+'x'.repeat(79),'改动: '+'y'.repeat(78)+'🌃'])
+  assert.deepEqual(result.filesRead,reads)
+  console.log('Tool labels preserve whole Unicode characters in streamed and final reads')
+}
