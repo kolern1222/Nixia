@@ -70,23 +70,34 @@ final class Ledger {
         }
     }
     deinit {_ = queue.sync{sqlite3_close(db)}}
-    private func prepareStepReader() throws -> OpaquePointer {
+    private func prepareStepReader(single:Bool=false) throws -> OpaquePointer {
         var stmt:OpaquePointer?
-        guard sqlite3_prepare_v2(db,"SELECT step_id,payload FROM step WHERE job_id=? ORDER BY ord ASC",-1,&stmt,nil)==SQLITE_OK else{throw Fault.database}
+        let query=single
+            ? "SELECT step_id,payload FROM step WHERE job_id=? AND step_id=?"
+            : "SELECT step_id,payload FROM step WHERE job_id=? ORDER BY ord ASC"
+        guard sqlite3_prepare_v2(db,query,-1,&stmt,nil)==SQLITE_OK else{throw Fault.database}
         guard let stmt else{throw Fault.database}
         return stmt
     }
 
-    private func readStepsUnlocked(jobId:String) throws -> [RelayStep] {
-        let stmt=try prepareStepReader()
+    private func previousStepsUnlocked(jobId:String,ids:Set<UUID>) throws -> [RelayStep] {
+        let stmt=try prepareStepReader(single:true)
         defer{sqlite3_finalize(stmt)}
-        return try readStepsUnlocked(jobId:jobId,statement:stmt,decoder:JSONDecoder())
+        let decoder=JSONDecoder()
+        var previous:[RelayStep]=[]
+        for id in ids {
+            previous.append(contentsOf:try readStepsUnlocked(jobId:jobId,statement:stmt,decoder:decoder,stepId:id))
+        }
+        return previous
     }
 
-    private func readStepsUnlocked(jobId:String,statement stmt:OpaquePointer,decoder:JSONDecoder) throws -> [RelayStep] {
+    private func readStepsUnlocked(jobId:String,statement stmt:OpaquePointer,decoder:JSONDecoder,stepId:UUID?=nil) throws -> [RelayStep] {
         guard sqlite3_reset(stmt)==SQLITE_OK else{throw Fault.database}
         let transient=unsafeBitCast(-1,to:sqlite3_destructor_type.self)
         guard sqlite3_bind_text(stmt,1,jobId,-1,transient)==SQLITE_OK else{throw Fault.database}
+        if let stepId {
+            guard sqlite3_bind_text(stmt,2,stepId.uuidString,-1,transient)==SQLITE_OK else{throw Fault.database}
+        }
         var steps:[RelayStep]=[]
         while true {
             let code=sqlite3_step(stmt)
@@ -375,7 +386,7 @@ final class Ledger {
             catch{
                 if protectResult,let ids=changedSteps {
                     hasPending=true
-                    let previous=(try? readStepsUnlocked(jobId:job.id.uuidString)) ?? []
+                    let previous=(try? previousStepsUnlocked(jobId:job.id.uuidString,ids:ids)) ?? []
                     try pending.save(job,ids:ids,previous:previous)
                 }
                 throw error

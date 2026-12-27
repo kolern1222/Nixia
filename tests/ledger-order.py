@@ -88,3 +88,15 @@ with sqlite3.connect(':memory:') as db:
     assert db.execute(query).fetchall()==[('a',b'renamed',3),('b',b'other',2)]
     db.execute(save_job,('a',4,b'next'))
     assert db.execute(query).fetchone()==('a',b'next',4)
+
+# A failed terminal save only needs the original rows it might replace.
+previous_sql=re.search(r'"(SELECT step_id,payload FROM step WHERE job_id=\? AND step_id=\?)"',full_source).group(1)
+with sqlite3.connect(':memory:') as db:
+    db.execute('CREATE TABLE step(job_id,step_id,ord,payload,PRIMARY KEY(job_id,step_id))')
+    db.executemany(upsert_sql,(('job',str(i),i,b'body') for i in range(4000)))
+    db.execute(upsert_sql,('other','99',0,b'unrelated'))
+    for sid in ('99','0','3999'):
+        assert db.execute(previous_sql,('job',sid)).fetchall()==[(sid,b'body')]
+    assert db.execute(previous_sql,('job','missing')).fetchall()==[]
+    plan=db.execute('EXPLAIN QUERY PLAN '+previous_sql,('job','99')).fetchall()
+    assert any('SEARCH' in row[-1] and 'step_id=?' in row[-1] for row in plan),plan
