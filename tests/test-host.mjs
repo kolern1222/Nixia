@@ -683,11 +683,24 @@ console.log('Native session IDs, stale history, cached token counts, scope misma
     assert.equal(bigHead.endLine,2)
     assert.equal(bigHead.truncated,true)
 
-    // >64KB file searchable via searchFilesSafeAsync
+    // The optional rg engine searches up to 512 KiB; the bounded JS fallback
+    // intentionally reads only files <=64 KiB. Both must find the small file.
     fs.writeFileSync(path.join(ws81,'large.swift'),'// pad\n'.repeat(11000)+'NEEDLE_V481_LARGE\n')
+    fs.writeFileSync(path.join(ws81,'small.swift'),'// pad\nNEEDLE_V481_LARGE\n')
     assert.ok(fs.statSync(path.join(ws81,'large.swift')).size>65536)
+    const rgPath=['/opt/homebrew/bin/rg','/usr/local/bin/rg','/usr/bin/rg'].find(p=>fs.existsSync(p))
+    let rgAvailable=false
+    if(rgPath){
+      try{execFileSync(rgPath,['--version'],{stdio:'ignore',timeout:2000});rgAvailable=true}catch{}
+    }
     const srBig=await searchFilesSafeAsync(ws81,'.','NEEDLE_V481_LARGE',true)
-    assert.ok(srBig.matches.some(m=>m.path==='large.swift'))
+    assert.equal(srBig.error,undefined)
+    assert.equal(srBig.engine,rgAvailable?'rg':undefined,'unexpected search engine')
+    const expectedHits=[{path:'small.swift',line:2,snippet:'NEEDLE_V481_LARGE'}]
+    if(rgAvailable)expectedHits.unshift({path:'large.swift',line:11001,snippet:'NEEDLE_V481_LARGE'})
+    assert.deepEqual(srBig.matches.slice().sort((a,b)=>a.path.localeCompare(b.path)),expectedHits,rgAvailable?'rg large file coverage':'JS fallback coverage')
+    assert.equal(Boolean(srBig.truncated),false)
+    console.log('v481 search engine:',rgAvailable?'rg (>64 KiB hit)':'JS fallback (64 KiB read budget)')
 
     // runShellTurbo head+tail retention + non-frozen liveTail past 12KB + non-existent cwd error
     const badCwd=await runShellTurbo(ws81,'pwd',path.join(ws81,'does-not-exist'),{jailed:false})

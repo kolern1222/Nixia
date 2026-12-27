@@ -36,6 +36,31 @@ try{
     const result=await search(root,'.','targetword',true)
     assert.deepEqual(result.matches,[{path:'unicode.txt',line:2,snippet}])
   }
+  // Exercise the actual fallback even on hosts with rg. Its existing 64
+  // KiB budget is inclusive; large-file filename search remains available.
+  const marker='BOUNDARY_FIXTURE'
+  for(const [filename,bytes] of [['at-limit.swift',65536],['above-limit.swift',65537]]){
+    const body='x'.repeat(bytes-marker.length-1)+'\n'+marker
+    fs.writeFileSync(path.join(root,filename),body)
+    assert.equal(fs.statSync(path.join(root,filename)).size,bytes)
+  }
+  for(const search of [fallback.searchFilesSafe,fallback.searchFilesSafeAsync]){
+    const result=await search(root,'.',marker,true)
+    assert.deepEqual(result.matches,[{path:'at-limit.swift',line:2,snippet:marker}])
+    assert.equal(result.engine,undefined)
+    assert.equal(Boolean(result.truncated),false)
+    const byName=await search(root,'.','above-limit.swift',true)
+    assert.deepEqual(byName.matches,[{path:'above-limit.swift',match:'filename'}])
+  }
+  for(const search of [searchFilesSafe,searchFilesSafeAsync]){
+    const result=await search(root,'.',marker,true)
+    assert.equal(result.error,undefined)
+    const expected=[{path:'at-limit.swift',line:2,snippet:marker}]
+    if(result.engine==='rg')expected.unshift({path:'above-limit.swift',line:2,snippet:marker})
+    assert.deepEqual(result.matches.slice().sort((a,b)=>a.path.localeCompare(b.path)),expected)
+    assert.equal(Boolean(result.truncated),false)
+  }
+  console.log('Real rg/JS fallback content budget boundary and filename search OK')
   const ctrl=new AbortController()
   setImmediate(()=>ctrl.abort())
   assert.match((await fallback.searchFilesSafeAsync(root,'.','absent-target',true,ctrl.signal)).error,/中止/)
