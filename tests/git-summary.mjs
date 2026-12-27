@@ -1,0 +1,25 @@
+import assert from 'node:assert/strict'
+import {execFileSync} from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import {gitVerifySummary} from '../connections.mjs'
+
+const home=fs.mkdtempSync(path.join(os.tmpdir(),'nx-verify-'))
+try{
+  for(const name of ['repo ','repo\n','ordinary']){
+    const cwd=path.join(home,name)
+    fs.mkdirSync(cwd)
+    const git=(...args)=>execFileSync('/usr/bin/git',args,{cwd,env:{HOME:home,PATH:process.env.PATH,GIT_CONFIG_NOSYSTEM:'1'}})
+    const file=path.join(cwd,'[one].txt')
+    git('init','-q')
+    fs.writeFileSync(file,'old\n')
+    git('add','.')
+    git('-c','user.name=Fixture','-c','user.email=test@localhost','commit','-qm','initial')
+    fs.writeFileSync(file,'updated\n')
+    fs.writeFileSync(path.join(cwd,'HEAD'),'ordinary file\n')
+    const summary=await gitVerifySummary(cwd)
+    assert.ok(summary.includes('+updated'),summary)
+  }
+  console.log('Verification summary preserves repository and filename boundaries')
+}finally{fs.rmSync(home,{recursive:true,force:true})}

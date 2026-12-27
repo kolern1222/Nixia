@@ -532,7 +532,7 @@ export async function gitVerifySummary(dir,baseRef='',vmRelaxed=false){
   const isBlocked=vmRelaxed?isCoreProtectedPath:isSensitivePath
   try{
     const rootRes=await execFileAsync('/usr/bin/git',['-C',dir,'rev-parse','--show-toplevel'],{timeout:2000,maxBuffer:16384})
-    const root=String(rootRes.stdout||'').trim()
+    const root=String(rootRes.stdout||'').replace(/\n$/,'')
     if(!root)return ''
     const validBase=typeof baseRef==='string'&&/^[0-9a-fA-F]{7,40}$/.test(baseRef.trim())?baseRef.trim():''
     const targetRef=validBase||'HEAD'
@@ -547,12 +547,12 @@ export async function gitVerifySummary(dir,baseRef='',vmRelaxed=false){
     }catch{}
     let safeFiles=[]
     try{
-      const nl=await execFileAsync('/usr/bin/git',['-c','core.quotepath=false','-C',root,'diff','--name-only','-z',targetRef],{timeout:2000,maxBuffer:65536})
+      const nl=await execFileAsync('/usr/bin/git',['-c','core.quotepath=false','-C',root,'diff','--name-only','-z',targetRef,'--'],{timeout:2000,maxBuffer:65536})
       safeFiles=String(nl.stdout||'').split('\0').filter(f=>f&&!isBlocked(f)).slice(0,60)
     }catch{}
     let diffStatLines=[]
     try{
-      const statArgs=safeFiles.length?['-c','core.quotepath=false','-C',root,'diff','--stat',targetRef,'--',...safeFiles]:['-c','core.quotepath=false','-C',root,'diff','--stat',targetRef]
+      const statArgs=['-c','core.quotepath=false','-C',root,'--literal-pathspecs','diff','--stat',targetRef,'--',...safeFiles]
       const df=await execFileAsync('/usr/bin/git',statArgs,{timeout:2000,maxBuffer:65536})
       diffStatLines=String(df.stdout||'').split(/\r?\n/).filter(l=>{
         if(!l.trim())return false
@@ -563,7 +563,7 @@ export async function gitVerifySummary(dir,baseRef='',vmRelaxed=false){
     let diffText=''
     if(safeFiles.length){
       try{
-        const patch=await execFileAsync('/usr/bin/git',['-c','core.quotepath=false','-C',root,'diff','-U2',targetRef,'--',...safeFiles],{timeout:3000,maxBuffer:2*1024*1024})
+        const patch=await execFileAsync('/usr/bin/git',['-c','core.quotepath=false','-C',root,'--literal-pathspecs','diff','-U2',targetRef,'--',...safeFiles],{timeout:3000,maxBuffer:2*1024*1024})
         const rawDiff=String(patch.stdout||'').trim()
         if(rawDiff){
           diffText=rawDiff.length>7500?rawDiff.slice(0,7500)+'\n…（Diff 片段已截断）':rawDiff

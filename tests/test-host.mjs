@@ -961,3 +961,4 @@ await import('./catalog-refresh.mjs')
   assert.equal(await answer([{text:'x'.repeat(65001)}]),'x'.repeat(65000)+'\n（长回复已截断）')
 }
 await import('./read-range.mjs')
+await import('./git-summary.mjs')
