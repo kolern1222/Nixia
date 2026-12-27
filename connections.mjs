@@ -216,6 +216,24 @@ function searchSnippet(line){
   return line.trim().slice(0,120).replace(/[\uD800-\uDBFF]$/,'')
 }
 
+function rgFilesArgs(globs,resolvedReal){
+  return ['--files','--null','--no-messages','--hidden','--no-ignore-vcs','--max-depth','8',...globs,resolvedReal]
+}
+function rgSearchArgs(globs,q,resolvedReal){
+  return ['--null','--no-heading','--line-number','--ignore-case','--fixed-strings',
+    '--no-messages','--hidden','--no-ignore-vcs','--max-depth','8','--max-filesize','512K',
+    '--max-count','3','--max-columns','240','--max-columns-preview',
+    ...globs,'--',q,resolvedReal]
+}
+function collectRgFilenameMatches(filesOut,resolved,q,pushRel,matches,shouldStop=()=>false){
+  if(!filesOut)return
+  for(const fp of String(filesOut).split('\0').slice(0,-1)){
+    if(matches.length>40||!fp||shouldStop())break
+    const rel=fp.startsWith(resolved.real+'/')?fp.slice(resolved.real.length+1):fp
+    if(rel.toLowerCase().includes(q))pushRel(rel,{match:'filename'})
+  }
+}
+
 function searchPlan(resolved,isBlockedSearch,vmRelaxed){
   const skip=new Set([
     '.git','node_modules','.build','DerivedData','dist','build','.next','target',
@@ -308,28 +326,18 @@ export async function searchFilesSafeAsync(baseDir,requestedDir='.',query='',jai
     if(matches.length>40||signal?.aborted)return
     let filesOut=''
     try{
-      const r=await execFileAsync(rgBin,[
-        '--files','--null','--no-messages','--hidden','--no-ignore-vcs','--max-depth','8',...globs,resolved.real
-      ],{encoding:'utf8',timeout:800,maxBuffer:512*1024,signal:signal||undefined})
+      const r=await execFileAsync(rgBin,rgFilesArgs(globs,resolved.real),
+        {encoding:'utf8',timeout:800,maxBuffer:512*1024,signal:signal||undefined})
       filesOut=r.stdout||''
     }catch(fe){markPartial()
       if(signal?.aborted)return
       filesOut=fe?.stdout?String(fe.stdout):''
     }
-    if(!filesOut)return
-    for(const fp of filesOut.split('\0').slice(0,-1)){
-      if(matches.length>40||!fp)break
-      const rel=fp.startsWith(resolved.real+'/')?fp.slice(resolved.real.length+1):fp
-      if(rel.toLowerCase().includes(q))pushRel(rel,{match:'filename'})
-    }
+    collectRgFilenameMatches(filesOut,resolved,q,pushRel,matches,()=>signal?.aborted)
   }
   try{
-    const r=await execFileAsync(rgBin,[
-      '--null','--no-heading','--line-number','--ignore-case','--fixed-strings',
-      '--no-messages','--hidden','--no-ignore-vcs','--max-depth','8','--max-filesize','512K',
-      '--max-count','3','--max-columns','240','--max-columns-preview',
-      ...globs,'--',q,resolved.real
-    ],{encoding:'utf8',timeout:1600,maxBuffer:512*1024,signal:signal||undefined})
+    const r=await execFileAsync(rgBin,rgSearchArgs(globs,q,resolved.real),
+      {encoding:'utf8',timeout:1600,maxBuffer:512*1024,signal:signal||undefined})
     parseRgMatches(r.stdout)
     await scanRgFilesAsync()
     if(signal?.aborted)return {error:'搜索已中止'}
@@ -367,26 +375,16 @@ export function searchFilesSafe(baseDir,requestedDir='.',query='',jailed=false,v
       if(matches.length>40)return
       let filesOut=''
       try{
-        filesOut=execFileSync(rgBin,[
-          '--files','--null','--no-messages','--hidden','--no-ignore-vcs','--max-depth','8',...globs,resolved.real
-        ],{encoding:'utf8',timeout:800,maxBuffer:512*1024,stdio:['ignore','pipe','ignore']})
+        filesOut=execFileSync(rgBin,rgFilesArgs(globs,resolved.real),
+          {encoding:'utf8',timeout:800,maxBuffer:512*1024,stdio:['ignore','pipe','ignore']})
       }catch(fe){markPartial()
         filesOut=fe?.stdout?String(fe.stdout):''
       }
-      if(!filesOut)return
-      for(const fp of filesOut.split('\0').slice(0,-1)){
-        if(matches.length>40||!fp)break
-        const rel=fp.startsWith(resolved.real+'/')?fp.slice(resolved.real.length+1):fp
-        if(rel.toLowerCase().includes(q))pushRel(rel,{match:'filename'})
-      }
+      collectRgFilenameMatches(filesOut,resolved,q,pushRel,matches)
     }
     try{
-      const rgOut=execFileSync(rgBin,[
-        '--null','--no-heading','--line-number','--ignore-case','--fixed-strings',
-        '--no-messages','--hidden','--no-ignore-vcs','--max-depth','8','--max-filesize','512K',
-        '--max-count','3','--max-columns','240','--max-columns-preview',
-        ...globs,'--',q,resolved.real
-      ],{encoding:'utf8',timeout:1600,maxBuffer:512*1024,stdio:['ignore','pipe','ignore']})
+      const rgOut=execFileSync(rgBin,rgSearchArgs(globs,q,resolved.real),
+        {encoding:'utf8',timeout:1600,maxBuffer:512*1024,stdio:['ignore','pipe','ignore']})
       parseRgMatches(rgOut)
       scanRgFiles()
       return result()

@@ -34,3 +34,8 @@
 ## F2 — 已核实，未修改
 
 - `main.swift` ask 通道确为 `Int.max` 无界 drain 属实。但最终答案仍须整体进入内存展示，设上限即输出截断（用户明令禁止），落盘分流属新行为且 Swift 未验证。触发需本地 CLI 异常无限输出，概率待实机。列为未完成，不设新上限。
+
+## v175 — S2：搜索 rg 纯函数共用
+
+- `connections.mjs`：抽 `rgFilesArgs`/`rgSearchArgs`（参数数组逐项一致）与 `collectRgFilenameMatches`（`\0` 分割、40 条上限、空段断开语义不变；async 额外传入 abort 回调，sync 用默认假回调）。两条路径的 exec 选项、超时、错误分支均原样保留在调用点。
+- 验证：`node tests/test-search.mjs` 通过（含 sync/async 各查询与 fallback 夹具）；portable 退出码 0。
