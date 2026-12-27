@@ -94,10 +94,10 @@ export function pruneOldToolMessages(messages,keepRecentGroups=2,options={}){
             ...(Number.isInteger(f?.endLine)?{endLine:f.endLine}:{}),
             ...(Number.isInteger(f?.totalLines)?{totalLines:f.totalLines}:{}),
             ...(f?.truncated?{truncated:true}:{}),
-            ...(f?.error?{error:String(f.error).slice(0,80)}:{})
+            ...(f?.error?{error:textPrefix(String(f.error),80)}:{})
           }))}:{}),
           ...(typeof parsed.exitCode==='number'?{exitCode:parsed.exitCode}:{}),
-          ...(parsed.error?{error:String(parsed.error).slice(0,160)}:{}),
+          ...(parsed.error?{error:textPrefix(String(parsed.error),160)}:{}),
           note:'前序工具输出已折叠省 Token，如需原文请重新调用'
         }
         messages[i]={...m,content:JSON.stringify(summary)}
@@ -113,7 +113,7 @@ export function pruneOldToolMessages(messages,keepRecentGroups=2,options={}){
 
 export function serializeToolResult(toolResult,cap=24000){
   if(toolResult===undefined)return 'null'
-  if(typeof toolResult==='string')return toolResult.slice(0,cap)
+  if(typeof toolResult==='string')return textPrefix(toolResult,cap)
   const raw=JSON.stringify(toolResult) ?? 'null'
   if(raw.length<=cap)return raw
   if(toolResult && typeof toolResult==='object' && !Array.isArray(toolResult)){
@@ -131,7 +131,7 @@ export function serializeToolResult(toolResult,cap=24000){
           const mid=(lo+hi)>>1
           const headLen=Math.floor(mid*0.35)
           const tailLen=mid-headLen
-          const candidate=tailLen>0?(orig.slice(0,headLen)+'\n…（已截断）…\n'+orig.slice(-tailLen)):orig.slice(0,headLen)
+          const candidate=tailLen>0?(textPrefix(orig,headLen)+'\n…（已截断）…\n'+orig.slice(-tailLen).replace(/^[\uDC00-\uDFFF]/,'')):textPrefix(orig,headLen)
           copy[targetKey]=candidate
           if(JSON.stringify(copy).length<=cap){best=candidate;lo=mid+1}
           else hi=mid-1
@@ -170,7 +170,7 @@ export function serializeToolResult(toolResult,cap=24000){
             const addLen=origLines[li].length+(li>0?1:0)
             if(li>0&&used+addLen>targetRaw)break
             if(li===0&&addLen>targetRaw){
-              lines.push(origLines[li].slice(0,targetRaw))
+              lines.push(textPrefix(origLines[li],targetRaw))
               used=targetRaw
               keptLineCount=1
               singleLineClipped=true
@@ -207,7 +207,7 @@ export function serializeToolResult(toolResult,cap=24000){
     let lo=0, hi=raw.length, best=''
     while(lo<=hi){
       const mid=(lo+hi)>>1
-      fallback.preview=raw.slice(0,mid)
+      fallback.preview=textPrefix(raw,mid)
       if(JSON.stringify(fallback).length<=cap){best=fallback.preview;lo=mid+1}
       else hi=mid-1
     }
@@ -218,7 +218,7 @@ export function serializeToolResult(toolResult,cap=24000){
   let lo=0, hi=raw.length, best=''
   while(lo<=hi){
     const mid=(lo+hi)>>1
-    wrap.preview=raw.slice(0,mid)
+    wrap.preview=textPrefix(raw,mid)
     if(JSON.stringify(wrap).length<=cap){best=wrap.preview;lo=mid+1}
     else hi=mid-1
   }
@@ -441,8 +441,8 @@ export async function deepSeek(question, effort, history=[], recommend=false, la
   ] : Array.isArray(options.messages) && options.messages.length ? [...options.messages] : [
     {role:'system',content:options.system || defaultSystem},
     ...history.slice(-3).flatMap(t=>[
-      {role:'user',content:t.question.slice(0,6000)},
-      {role:'assistant',content:t.answer.slice(0,4000)}
+      {role:'user',content:textPrefix(t.question,6000)},
+      {role:'assistant',content:textPrefix(t.answer,4000)}
     ]),
     {role:'user',content:question}
   ]
@@ -547,6 +547,6 @@ export async function deepSeek(question, effort, history=[], recommend=false, la
     if (/fetch|network|ECONN|ENOTFOUND|ETIMEDOUT|socket|TLS|SSL/i.test(msgText)) {
       return {error:'无法连接 DeepSeek，请检查网络。'}
     }
-    return {error:'DeepSeek 请求执行失败：'+String(e?.message || '未知错误').slice(0,120)}
+    return {error:'DeepSeek 请求执行失败：'+textPrefix(String(e?.message || '未知错误'),120)}
   }
 }

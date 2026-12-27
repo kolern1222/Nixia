@@ -434,6 +434,26 @@ try {
     assert.ok(atR4&&atR4.t1<2000,'round 4 should have pruned h1 once total crossed 68K')
     assert.ok(atR5&&atR5.t2>20000,'round 5 should skip re-pruning h2 during cooldown below 96K')
   }
+  {
+    const {serializeToolResult}=await import('../deepseek.mjs')
+    const emoji='🌃',edge=n=>'a'.repeat(n-1)+emoji
+    let sent
+    global.fetch=async(url,opts)=>{
+      sent=JSON.parse(opts.body).messages
+      return Response.json({choices:[{finish_reason:'stop',message:{content:'ok'}}]})
+    }
+    const response=await deepSeek('test','off',[{question:edge(6000),answer:edge(4000)}])
+    assert.equal(response.text,'ok')
+    assert.deepEqual(sent.slice(1,3).map(m=>[m.content.length,m.content.isWellFormed()]),[[5999,true],[3999,true]])
+    assert.equal(serializeToolResult(edge(24000)),'a'.repeat(23999))
+    const content=emoji.repeat(17000)
+    for(const sample of [{content},{stdout:content},{files:[{content,startLine:1}]}]){
+      const raw=serializeToolResult(sample)
+      const data=JSON.parse(raw)
+      const clipped=data.content??data.stdout??data.files[0].content
+      assert(raw.length<=24000 && clipped.length>10000 && clipped.isWellFormed())
+    }
+  }
   console.log('DeepSeek mocked requests, SSE streaming, tool loop, permissions, errors, stdin, cancellation and v495 hysteresis OK')
 } finally {
   process.env.HOME=original
