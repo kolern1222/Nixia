@@ -271,6 +271,7 @@ assert(q485.parentJob?.steps.last?.output.hasSuffix("停止尾片")==true)
 assert(q485.parentJob?.steps.last?.usage?.input==7)
 let cancelledUsage485=try q485.store!.read().first{$0.id==main485}!
 assert(cancelledUsage485.steps.last?.usage?.output==3 && cancelledUsage485.steps.last?.status == .stopped)
+assert(cancelledUsage485.steps.last?.note.contains("解码失败 1 条")==true)
 assert(q485.bringBackToMain(step:step484))
 assert(q485.job.steps.count==2 && q485.job.steps.last?.status == .note)
 print("v485 queued parent protected, unbound Turbo conflict, exit before unlock OK")
