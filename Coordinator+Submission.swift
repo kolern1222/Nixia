@@ -441,6 +441,56 @@ extension Coordinator {
         }
     }
 
+    // Preserve all critical handoff material under the existing host task
+    // scalar/context UTF-16 limits. Wrapping fragments preserves whitespace
+    // through the host's per-item trim.
+    private func followupPayload(header:String,brief:String,sections:[String],moveOrder:[Int],context:[ContextItemPayload])->(text:String,context:[ContextItemPayload])? {
+        let maxTask=Plan.maxLength-200
+        var blocks=[brief]+sections
+        func compose()->String {header+blocks[0]+"\n"+blocks.dropFirst().joined(separator:"\n")}
+        var result=compose()
+        if result.unicodeScalars.count<=maxTask {return (result,context)}
+        var moved:[(index:Int,text:String)]=[]
+        for index in moveOrder {
+            if result.unicodeScalars.count<=maxTask {break}
+            let piece=blocks[index]
+            guard !piece.isEmpty else{continue}
+            moved.append((index,index==0 ? "=== 原始需求 ===\n"+piece:piece))
+            blocks[index]="\n（本段完整内容见随附交接材料）\n"
+            result=compose()
+        }
+        guard result.unicodeScalars.count<=maxTask else{return nil}
+        let sorted=moved.sorted{$0.index<$1.index}
+        let material=sorted.map{$0.text}.joined(separator:"\n")
+        guard material.utf16.count<=32000 else{return nil}
+        var chunks:[String]=[]
+        var chunk=""
+        var units=0
+        for scalar in material.unicodeScalars {
+            let width=scalar.value>0xFFFF ? 2:1
+            if units+width>5900 {chunks.append(chunk);chunk="";units=0}
+            chunk.unicodeScalars.append(scalar)
+            units+=width
+        }
+        if !chunk.isEmpty {chunks.append(chunk)}
+        var pieces:[ContextItemPayload]=[]
+        for (index,body) in chunks.enumerated() {
+            pieces.append(ContextItemPayload(speaker:"本轮交接材料",label:"完整交接 \(index+1)/\(chunks.count)",
+                text:"[交接片段 \(index+1)]\n"+body+"\n[/交接片段]",isMemory:false))
+        }
+        // Current callers supply only an optional memory. Account for that
+        // entry and mirror the host's 12-item, 6000/32000-unit and <=80 skip rules.
+        let existingUnits=context.reduce(0){$0+min(6000,$1.text.utf16.count)}
+        var remaining=32000-existingUnits
+        guard context.count+pieces.count<=12 else{return nil}
+        for piece in pieces.reversed() {
+            let size=piece.text.utf16.count
+            guard remaining>80,size<=min(6000,remaining) else{return nil}
+            remaining-=size
+        }
+        return (result,context+pieces)
+    }
+
     func executePlan(from source:RelayStep,via runner:Runner,bypassQuota:Bool=false,preparation:SnapshotPreparation = .pending){
         guard editable,executionAllowed,!pet.m.pending,let pkt=source.packet,!pkt.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else{return}
         guard runner == .acp || runner == .codex else{return}
@@ -451,25 +501,22 @@ extension Coordinator {
             }
             return
         }
-        let maxExecLen=Plan.maxLength-200
         let tailSections=[
             source.stageCriteria.map{"\n=== 验收标准 ===\n"+$0} ?? "",
-            "",
-            "=== 工程计划 ===",
-            pkt
-        ].joined(separator:"\n")
+            "\n=== 工程计划 ===\n"+pkt
+        ]
         let header="请严格按照以下原始需求、验收标准与工程计划，直接在本机动手落地实现（创建或修改真实文件并完成自检），不要只回复纸面计划。\n\n=== 原始需求 ===\n"
-        let briefBudget=max(200,maxExecLen-header.count-tailSections.count-16)
-        let rawBrief=source.plan.clean
-        let fittedBrief=rawBrief.count<=briefBudget ? rawBrief : (String(rawBrief.prefix(briefBudget))+"\n…（需求前序已截断）")
-        let clipped=String((header+fittedBrief+"\n"+tailSections).prefix(maxExecLen))
+        let (existingContext,baseRefs)=buildContext(for:[],includeExcerpt:false,memory:memoryRef)
+        guard let handoff=followupPayload(header:header,brief:source.plan.clean,sections:tailSections,moveOrder:[0,1,2],context:existingContext) else{
+            banner="交接材料超出现有任务和上下文容量，无法完整发送。请先精简材料。";return
+        }
+        let payload=handoff.context
         let matchesChainLead = runner == (source.plan.chain.neonLead ? .acp : .codex)
         let execEffort = matchesChainLead ? source.plan.chain.effectiveLeadEffort : (runner == .acp ? "high":"medium")
-        let execPlan=Plan(runner:runner,model:runner == .acp ? "gemini-4-neon":"",effort:execEffort,text:clipped)
+        let execPlan=Plan(runner:runner,model:runner == .acp ? "gemini-4-neon":"",effort:execEffort,text:handoff.text)
         var copy=job
         var turn=RelayStep(plan:execPlan)
         let n=stepIndex(source.id)
-        let (payload,baseRefs)=buildContext(for:[],includeExcerpt:false,memory:memoryRef)
         var turnRefs=baseRefs+[ContextRef(id:source.id,stepNumber:n,speaker:source.speakerTitle,label:"第 \(n) 步计划",preview:String(pkt.prefix(120)))]
         let carriedFiles=projectRulePayloads(refs:&turnRefs)+reloadAttachedFilePayloads(from:source.attachedFilePaths)
         turn.contextRefs=turnRefs
@@ -619,24 +666,23 @@ extension Coordinator {
             return
         }
         let numbered=issues.isEmpty ? "" : "\n=== 未通过问题清单 ===\n"+issues.enumerated().map{"\($0.offset+1). \($0.element)"}.joined(separator:"\n")
-        let maxFixLen=Plan.maxLength-200
         let fixHeader="第 5 步独立验收发现了以下未通过项。请仅针对这些问题在当前工作区完成定向修复并自行验证，不要引入无关改动。\n\n=== 原始需求 ===\n"
         let fixTail=[
             source.stageCriteria.map{"\n=== 验收标准 ===\n"+$0} ?? "",
             numbered,
             verifyOutput.isEmpty ? "" : "\n=== 独立验收汇报 ===\n"+verifyOutput
-        ].joined(separator:"\n")
-        let fixBriefBudget=max(200,maxFixLen-fixHeader.count-fixTail.count-16)
-        let fixRawBrief=source.plan.clean
-        let fixFittedBrief=fixRawBrief.count<=fixBriefBudget ? fixRawBrief : (String(fixRawBrief.prefix(fixBriefBudget))+"\n…（需求前序已截断）")
-        let clipped=String((fixHeader+fixFittedBrief+"\n"+fixTail).prefix(maxFixLen))
+        ]
+        let (existingContext,baseRefs)=buildContext(for:[],includeExcerpt:false,memory:memoryRef)
+        guard let handoff=followupPayload(header:fixHeader,brief:source.plan.clean,sections:fixTail,moveOrder:[0,3,1,2],context:existingContext) else{
+            banner="交接材料超出现有任务和上下文容量，无法完整发送。请先精简材料。";return
+        }
+        let payload=handoff.context
         let matchesChainLead = runner == (source.plan.chain.neonLead ? .acp : .codex)
         let fixEffort = matchesChainLead ? source.plan.chain.effectiveLeadEffort : (runner == .acp ? "high":"medium")
-        let fixPlan=Plan(runner:runner,model:runner == .acp ? "gemini-4-neon":"",effort:fixEffort,text:clipped)
+        let fixPlan=Plan(runner:runner,model:runner == .acp ? "gemini-4-neon":"",effort:fixEffort,text:handoff.text)
         var copy=job
         var turn=RelayStep(plan:fixPlan)
         let n=stepIndex(source.id)
-        let (payload,baseRefs)=buildContext(for:[],includeExcerpt:false,memory:memoryRef)
         var turnRefs=baseRefs+[ContextRef(id:source.id,stepNumber:n,speaker:source.speakerTitle,label:"第 \(n) 步验收问题",preview:String((issues.first ?? verifyOutput).prefix(120)))]
         let carriedFiles=projectRulePayloads(refs:&turnRefs)+reloadAttachedFilePayloads(from:source.attachedFilePaths)
         turn.contextRefs=turnRefs

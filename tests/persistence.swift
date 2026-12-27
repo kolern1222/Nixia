@@ -747,3 +747,41 @@ do {
     assert(bytes.count<262_144 && lines.count==64)
     for i in 0..<64 {assert(lines.filter{$0.hasSuffix("] worker-"+String(i))}.count==1)}
 }
+
+// Hand-off through the actual public manual entry points into a mock host that
+// uses the real composeWithContext and checks material counts/end markers.
+do {
+    let deskD=Coordinator(folder:directory.appendingPathComponent("lossless-followup"))
+    m.limits=Limits()
+    m.pending=false
+    for name in ["EXEC","FIX","UNICODE","SHORT","TOO_LONG"] {
+        deskD.newDraft(text:"fixture",via:.brain)
+        let originPlan=Plan(runner:.brain,text:"D_FIXTURE_"+name)
+        var source=RelayStep(plan:originPlan,status:.received,output:"existing")
+        source.packet="short plan"
+        source.stageCriteria="short criteria"
+        if name=="EXEC" {
+            source.stageCriteria=String(repeating:"甲",count:9000)+"EXEC_STD_END"
+            source.packet=String(repeating:"乙",count:7800)+"EXEC_PLAN_END"
+        }
+        if name=="FIX" {
+            source.stageCriteria=String(repeating:"丙",count:15900)+"FIX_STD_END"
+            source.verifyIssues=["first","FIX_ISSUE_END"]
+            source.verifyVerdict="fail"
+        }
+        if name=="UNICODE" {source.packet=String(repeating:"e\u{0301}",count:9000)+"UNICODE_END"}
+        if name=="TOO_LONG" {source.packet=String(repeating:"X",count:50000)}
+        var copy=deskD.job
+        copy.steps=[source]
+        assert(deskD.persist(copy))
+        if name=="FIX" {deskD.fixVerificationIssues(from:source,via:.codex,bypassQuota:true,preparation:.ready(nil))}
+        else {deskD.executePlan(from:source,via:.codex,bypassQuota:true,preparation:.ready(nil))}
+        if name=="TOO_LONG" {
+            assert(!deskD.anyBusy && deskD.job.steps.count==1 && deskD.banner.contains("无法完整发送"))
+        }else{
+            waitForTask{!deskD.anyBusy}
+            assert(deskD.job.steps.count==2 && deskD.job.steps.first==source)
+            assert(deskD.job.steps.last?.status == .received && deskD.job.steps.last?.output=="handoff fixture intact")
+        }
+    }
+}
