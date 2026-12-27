@@ -6,6 +6,7 @@ python3 -B tests/ledger-order.py
 python3 -B tests/git-preview.py
 python3 -B tests/build-stop.py
 python3 -B tests/build-stage.py
+python3 -B tests/swift-entry.py
 bash -n build.sh
 for file in *.mjs scripts/*.mjs tests/*.mjs; do node --check "$file"; done
 python3 -B - <<'PY'
