@@ -455,7 +455,7 @@ export async function run(input,emit,transport=connect,signal,internal=false,sha
     if(part.length<chunk.length)cut=true
     if(part){answer+=part;emit({delta:part})}
   }
-  let codexIdleReset=null
+  let codexIdleReset=null,startingEvents=null
   function event({method,params:p}){
     onActivity?.()
     codexIdleReset?.()
@@ -522,6 +522,10 @@ export async function run(input,emit,transport=connect,signal,internal=false,sha
       return
     }
     if(!threadId || p.threadId!==threadId)return
+    if(startingEvents){
+      startingEvents.push({method,params:p})
+      return
+    }
     const eventTurn=p.turnId || p.turn?.id
     if(turnId && ((p.turnId && p.turnId!==turnId) || (p.turn?.id && p.turn.id!==turnId)))return
     if(method==='turn/started' && !turnId)turnId=eventTurn
@@ -729,8 +733,14 @@ export async function run(input,emit,transport=connect,signal,internal=false,sha
         ? (authorizedDir ? {type:'workspaceWrite',writableRoots:[authorizedDir],networkAccess:fullNative} : {type:'dangerFullAccess'})
         : {type:'readOnly',networkAccess:false}
       const turnInput=[{type:'text',text:composed,text_elements:[]},...validImages.map(img=>({type:'localImage',path:img.path}))]
+      // Same-thread notifications may arrive before the RPC result identifies this turn.
+      startingEvents=[]
       const start=await client.rpc('turn/start',{threadId,input:turnInput,...(effort?{effort}:{}),sandboxPolicy:turnSandbox,approvalPolicy:'never'})
       turnId=start?.turn?.id || turnId
+      const early=startingEvents
+      startingEvents=null
+      for(const message of early)event(message)
+      early.length=0
       const status=await Promise.race([ended,new Promise(resolve=>{
         const arm=()=>{
           if(timer)clearTimeout(timer)

@@ -1032,3 +1032,23 @@ for(const slot of ['primary','secondary']){
   }
 }
 console.log('Host quota windows honor elapsed seconds and milliseconds')
+
+{
+  const fixture=fake()
+  const transport=(kind,emit,options)=>fixture.transport(kind,msg=>{
+    if(msg.method==='turn/started'){
+      const params={threadId:'abc',turn:{id:'previous',status:'completed'}}
+      emit({method:'turn/started',params})
+      emit({method:'item/agentMessage/delta',params:{...params,delta:'old'}})
+      emit({method:'item/completed',params:{...params,item:{type:'agentMessage',phase:'final_answer',text:'old',id:'old'}}})
+      emit({method:'turn/completed',params})
+    }
+    emit(msg)
+  },options)
+  const deltas=[]
+  const result=await run({kind:'codex',action:'run',text:'示例'},e=>{if(e.delta)deltas.push(e.delta)},transport)
+  assert.equal(result.text,'正文')
+  assert.deepEqual(deltas,['正文'])
+  assert.ok(fixture.closed())
+  console.log('Codex start response identifies the active turn before replaying early events')
+}
