@@ -144,20 +144,30 @@ function validateImages(rawImages,vmRelaxed=false){
   return valid
 }
 
-export async function run(input,publish,transport=connect,signal,internal=false,sharedClient=null,onActivity=null) {
-  // Child transports and nested stages can still report while cancellation unwinds.
-  const emit=signal ? event=>{
+// Child transports and nested stages can still report while cancellation unwinds.
+function gatedEmit(publish,signal){
+  return signal ? event=>{
     if(!signal.aborted)publish(event)
     // A cancelled request can still settle usage already reported by the provider.
     else if(event.usage)publish({usage:event.usage})
   } : publish
+}
+
+function effectiveQuotaTokens(input,bypassQuota){
+  return {
+    dsTokens: bypassQuota ? '0' : input.dsTokens,
+    codexFloor: bypassQuota ? '0' : input.codexFloor
+  }
+}
+
+export async function run(input,publish,transport=connect,signal,internal=false,sharedClient=null,onActivity=null) {
+  const emit=gatedEmit(publish,signal)
   const {kind,action,model='',effort='',text='',context,files,workspacePath='',allowWorkspaceRead=false,workspaceMode}=input
   const bypassQuota = input.bypassQuota === true
   const fullNative = input.fullNative === true
   const vmRelaxed = input.vmRelaxed === true
   const outputCap = vmRelaxed ? 160000 : 65000
-  const effectiveDsTokens = bypassQuota ? '0' : input.dsTokens
-  const effectiveCodexFloor = bypassQuota ? '0' : input.codexFloor
+  const {dsTokens:effectiveDsTokens,codexFloor:effectiveCodexFloor}=effectiveQuotaTokens(input,bypassQuota)
   if(action==='title'){
     check(typeof text==='string'&&text.trim()&&codePointCount(text)<=4000,'标题材料长度无效。')
     const r=await deepSeek(text.trim(),'off',[],false,'recommend',effectiveDsTokens,'deepseek-flash',undefined,{

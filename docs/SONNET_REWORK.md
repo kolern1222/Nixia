@@ -39,3 +39,14 @@
 
 - `connections.mjs`：抽 `rgFilesArgs`/`rgSearchArgs`（参数数组逐项一致）与 `collectRgFilenameMatches`（`\0` 分割、40 条上限、空段断开语义不变；async 额外传入 abort 回调，sync 用默认假回调）。两条路径的 exec 选项、超时、错误分支均原样保留在调用点。
 - 验证：`node tests/test-search.mjs` 通过（含 sync/async 各查询与 fallback 夹具）；portable 退出码 0。
+
+## v176 — S3：agent-host 纯控制逻辑小拆（分支主体不动）
+
+- `agent-host.mjs`：从 `run()` 头部抽出模块级纯函数 `gatedEmit(publish,signal)`（取消后仅放行 usage 结算事件）与 `effectiveQuotaTokens(input,bypassQuota)`（bypass 时两额度归零）。codex/ds/brain/acp/action 分支、startingEvents、codexIdleReset、定时器与 finally 清理均未动。
+- 未采纳按 kind_path 整段搬迁：run() 各 kind 经共享 emit/signal/transport 闭包交织，整段移动在 Linux 下只能靠 test-host 间接覆盖，风险高于收益；本次只拆可独立验证的两块。
+- 验证：`node --check` 0；`tests/test-host.mjs` 全套通过（含 v463 bypassQuota、取消不发失败事件、idle 策略）；portable 退出码 0。
+
+## S1 / S4 — 评估后不改
+
+- S1（Coordinator 拆 JobStore/UsageService）：纯 SwiftUI 巨型类拆分在 Linux 无法编译验证，接口面（mutateJob/persist/banner 等）横跨全部扩展，强拆违反"不可验证不强拆"。仅记录，留待 Mac 上带完整构建时分步进行。本轮对 Coordinator 的改动限于 F1/F3/F4 的局部等价逻辑。
+- S4：未加任何协议版本字段或门槛。F1 的丢弃原因仅在 Swift 本地横幅/日志内，不上线缆格式。
