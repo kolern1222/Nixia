@@ -418,7 +418,7 @@ enum MarkdownParser {
             // 跳过内联代码片段，避免代码里的符号误闭合外层标记
             if chars[j] == "`" && marker != "`" {
                 let tickCount=countSame(chars,at:j,end:end,ch:"`")
-                if let close=findBacktickClose(chars,from:j+tickCount,end:end,count:tickCount) {
+                if let close=backtickMatch(chars,from:j+tickCount,end:end,count:tickCount,allowSuffix:false)?.close {
                     j=close+tickCount
                     continue
                 }
@@ -451,18 +451,20 @@ enum MarkdownParser {
         return k-start
     }
 
-    private static func findBacktickClose(_ chars:[Character],from start:Int,end:Int,count:Int)->Int? {
+    // Unmatched leading ticks remain literal. Each shorter opening suffix
+    // would search the same tail, so remember its longest match in one pass.
+    private static func backtickMatch(_ chars:[Character],from start:Int,end:Int,count:Int,allowSuffix:Bool)->(close:Int,width:Int)? {
+        var best:(close:Int,width:Int)?
         var j=start
-        while j+count<=end {
+        while j<end {
             if chars[j] == "`" {
                 let run=countSame(chars,at:j,end:end,ch:"`")
-                if run == count {return j}
+                if run==count {return (j,run)}
+                if allowSuffix && run<count && run>(best?.width ?? 0) {best=(j,run)}
                 j+=run
-                continue
-            }
-            j+=1
+            } else {j+=1}
         }
-        return nil
+        return best
     }
 
     private static func parseLink(_ chars:[Character],at i:Int,end:Int,workspacePath:String?)->(labelRange:Range<Int>,url:URL,next:Int)? {
@@ -585,7 +587,14 @@ enum MarkdownParser {
             // 2. 行内代码（最高优先级，内部不解析格式符号）
             if ch == "`" {
                 let count=countSame(chars,at:i,end:end,ch:"`")
-                if let close=findBacktickClose(chars,from:i+count,end:end,count:count) {
+                guard let match=backtickMatch(chars,from:i+count,end:end,count:count,allowSuffix:true) else {
+                    plain.append(contentsOf:chars[i..<(i+count)])
+                    i+=count
+                    continue
+                }
+                plain.append(contentsOf:chars[i..<(i+count-match.width)])
+                let close=match.close
+                do {
                     flush()
                     var codeStr=String(chars[(i+count)..<close])
                     if codeStr.count>=2 && codeStr.hasPrefix(" ") && codeStr.hasSuffix(" ") && !codeStr.trimmingCharacters(in:.whitespaces).isEmpty {
@@ -603,7 +612,7 @@ enum MarkdownParser {
                         seg.swiftUI.underlineStyle = .single
                     }
                     out.append(seg)
-                    i=close+count
+                    i=close+match.width
                     continue
                 }
             }

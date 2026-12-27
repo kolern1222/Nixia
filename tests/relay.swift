@@ -1981,3 +1981,12 @@ do {
     assert(String(linked.characters)==valid+suffix)
     assert(linked.runs.compactMap{$0.link}.first?.absoluteString==valid)
 }
+
+do {
+    let ticks=String(repeating:"\u{60}",count:20000)
+    assert(String(MarkdownParser.inline(ticks,useCache:false).characters)==ticks)
+    let t="\u{60}"
+    for (source,expected) in [(t+t+t+"abc"+t+t,t+"abc"),(t+t+"a"+t+"b"+t+t,"a"+t+"b"),("**"+t+"a*b"+t+"**","a*b")] {
+        assert(String(MarkdownParser.inline(source,useCache:false).characters)==expected)
+    }
+}
