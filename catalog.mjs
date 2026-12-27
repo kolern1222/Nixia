@@ -7,11 +7,12 @@ const brain=path.join(os.homedir(),'Library/Application Support/NixiaPublic')
 const sources={codex:'codex',acp:'agy',deepseek:'dsf'}
 const id=/^[A-Za-z0-9][A-Za-z0-9_.:/+-]{0,119}$/
 export const flash={id:'deepseek-flash',name:'DeepSeek Flash',levels:['off','low','high','max']}
+const visibleModelCount=500
 const levels=['low','medium','high','xhigh','max']
 
 export function normalize(kind,data){
   const rows=new Map()
-  for(const key of (Array.isArray(data?.models)?data.models:[]).slice(0,500)){
+  for(const key of (Array.isArray(data?.models)?data.models:[]).slice(0,visibleModelCount)){
     if(typeof key!=='string'||(kind==='deepseek' && key!==flash.id))continue
     if(kind==='acp'){
       const parts=/^(Gemini (?:[0-9.]+ )?(Neon|Helium)) \((Low|Medium|High|XHigh|Max)\)$/i.exec(key)
@@ -61,20 +62,21 @@ export function refreshCodexFromLocalCache(
     if(!st.isFile() || st.size>2*1024*1024)return false
     const raw=JSON.parse(fs.readFileSync(sourceFile,'utf8'))
     const items=Array.isArray(raw?.models)?raw.models:[]
-    const names=[]
+    const names=new Set()
     const levelMap={}
     for(const item of items){
       const slug=item?.slug
       if(item?.visibility!=='list' || typeof slug!=='string' || !id.test(slug))continue
-      if(!names.includes(slug))names.push(slug)
+      if(names.size>=visibleModelCount && !names.has(slug))continue
+      names.add(slug)
       const supported=Array.isArray(item.supported_reasoning_levels)
         ? item.supported_reasoning_levels.map(x=>x?.effort).filter(x=>levels.includes(x))
         : []
-      levelMap[slug]=supported
+      levelMap[slug]=[...new Set(supported)]
     }
-    if(!names.length)return false
+    if(!names.size)return false
     const nowSec=Math.floor(Date.now()/1000)
-    const out={models:names,updated:nowSec,stale:false,levels:levelMap,checked:nowSec}
+    const out={models:[...names],updated:nowSec,stale:false,levels:levelMap,checked:nowSec}
     replaceCache(path.join(cacheDir,'codex.json'),JSON.stringify(out,null,2))
     return true
   }catch{return false}
