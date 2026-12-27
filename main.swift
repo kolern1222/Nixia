@@ -203,6 +203,7 @@ class Pet:NSObject,NSApplicationDelegate,NSWindowDelegate {
     var overrideFace=1,sound:NSSound?,monitor:Process?,input:Pipe?,query:Process?,buffer=Data()
     var size:CGFloat {CGFloat(defaults.integer(forKey:"size"))}
     var exiting=false
+    private var monitorLaunchFailed=false
     var quotaTick=Date.distantPast
     func applicationDidFinishLaunching(_ notification:Notification){
         // 仅对正式发行包启用单实例保护，避免双开叠加内存占用（不影响菜单测试包）。
@@ -279,16 +280,22 @@ class Pet:NSObject,NSApplicationDelegate,NSWindowDelegate {
         p.standardError=FileHandle.nullDevice
         return p
     }
+    private func scheduleMonitorRetry(_ previous:Process){
+        DispatchQueue.main.asyncAfter(deadline:.now()+15){[weak self,weak previous] in
+            guard let self,let previous,self.monitor===previous else{return}
+            self.startMonitor()
+        }
+    }
     func startMonitor(){
-        if exiting{return}
+        guard !exiting,monitor?.isRunning != true else{return}
         let p=process("monitor"),out=Pipe()
         input=Pipe();p.standardInput=input!;p.standardOutput=out;monitor=p
         buffer.removeAll()
-        out.fileHandleForReading.readabilityHandler={file in
+        out.fileHandleForReading.readabilityHandler={[weak self,weak p] file in
             let bytes=file.availableData
             if bytes.isEmpty{file.readabilityHandler=nil;return}
             DispatchQueue.main.async{[weak self] in
-                guard let self=self, self.monitor===p else{return}
+                guard let self,let p,self.monitor===p else{return}
                 self.buffer.append(bytes)
                 while let end=self.buffer.firstIndex(of:10){
                     let line=self.buffer.prefix(upTo:end);self.buffer.removeSubrange(...end)
@@ -296,8 +303,23 @@ class Pet:NSObject,NSApplicationDelegate,NSWindowDelegate {
                 }
             }
         }
-        p.terminationHandler={_ in DispatchQueue.main.asyncAfter(deadline:.now()+15){[weak self] in self?.startMonitor()}}
-        do{try p.run();syncLimits()}catch{m.record("未能启动本地统计服务")}
+        p.terminationHandler={[weak self] ended in
+            DispatchQueue.main.async{[weak self] in self?.scheduleMonitorRetry(ended)}
+        }
+        do{try p.run();syncLimits()}catch{
+            p.terminationHandler=nil
+            out.fileHandleForReading.readabilityHandler=nil
+            try? out.fileHandleForReading.close()
+            try? out.fileHandleForWriting.close()
+            try? input?.fileHandleForWriting.close()
+            try? input?.fileHandleForReading.close()
+            input=nil
+            if !monitorLaunchFailed {m.record("未能启动本地统计服务")}
+            monitorLaunchFailed=true
+            scheduleMonitorRetry(p)
+            return
+        }
+        monitorLaunchFailed=false
     }
     func receive(_ data:Info){
         let first=m.info.isEmpty,old=m.n("done"),low=m.low,was=m.working

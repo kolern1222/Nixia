@@ -547,3 +547,22 @@ do {
     child.waitUntilExit()
     assert(deltas==["end"] && Date().timeIntervalSince(start)<4)
 }
+
+do {
+    let prior=pet.monitor,wasExiting=pet.exiting
+    let child=Process(),pipe=Pipe()
+    child.executableURL=URL(fileURLWithPath:"/bin/cat")
+    child.standardInput=pipe
+    try child.run()
+    pet.monitor=child
+    pet.exiting=false
+    pet.startMonitor()
+    assert(pet.monitor===child)
+    try pipe.fileHandleForWriting.close()
+    child.waitUntilExit()
+    pet.exiting=true
+    pet.startMonitor()
+    assert(pet.monitor===child)
+    pet.monitor=prior
+    pet.exiting=wasExiting
+}
