@@ -4,6 +4,7 @@ import Darwin
 struct ProcessOutput {
     private(set) var data=Data()
     private(set) var truncated=false
+    private(set) var overflowed=false
 
     // Read both streams fairly on one worker. A descendant can keep an inherited
     // descriptor open long after the process that we launched has exited.
@@ -37,6 +38,7 @@ struct ProcessOutput {
                 let kept=min(count,max(0,streams[i].1-result[i].data.count))
                 if kept>0 {result[i].data.append(contentsOf:buffer.prefix(kept))}
                 if kept<count {
+                    result[i].overflowed=true
                     result[i].truncated=true
                     if stopOnOverflow {
                         if process.isRunning {process.terminate()}

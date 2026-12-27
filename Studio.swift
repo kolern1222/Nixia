@@ -112,7 +112,6 @@ private func readHistory(_ session:NativeSession,_ answer:String,question:String
         var reply=BridgeReply(error:"原生程序读取失败。")
         let stateLock=NSLock()
         var timedOut=false
-        var truncated=false
         let setTimedOut={
             stateLock.lock(); timedOut=true; stateLock.unlock()
         }
@@ -138,29 +137,20 @@ private func readHistory(_ session:NativeSession,_ answer:String,question:String
             try input.fileHandleForWriting.write(contentsOf:request)
             try input.fileHandleForWriting.close()
             let maxBytes=4*1024*1024
-            var bytes=Data()
-            let reader=output.fileHandleForReading
-            while true {
-                let chunk=reader.availableData
-                if chunk.isEmpty {break}
-                if bytes.count+chunk.count>maxBytes {
-                    truncated=true
-                    p.terminate()
-                    DispatchQueue.global(qos:.utility).asyncAfter(deadline:.now()+1.5){
-                        if p.isRunning {Darwin.kill(p.processIdentifier,SIGKILL)}
-                    }
-                    break
+            let result=ProcessOutput.drain(p,streams:[(output.fileHandleForReading,maxBytes)],stopOnOverflow:true)[0]
+            if result.overflowed {
+                DispatchQueue.global(qos:.utility).asyncAfter(deadline:.now()+1.5){
+                    if p.isRunning {Darwin.kill(p.processIdentifier,SIGKILL)}
                 }
-                bytes.append(chunk)
             }
             p.waitUntilExit()
             deadline.cancel()
             if isTimedOut() {
                 reply=BridgeReply(error:"读取原生会话超时，请重试。")
-            } else if truncated {
+            } else if result.overflowed {
                 reply=BridgeReply(error:"原生会话返回内容超过 4 MB 上限，请在原生端整理后同步。")
             } else {
-                reply=try JSONDecoder().decode(BridgeReply.self,from:bytes)
+                reply=try JSONDecoder().decode(BridgeReply.self,from:result.data)
             }
         }catch{
             deadline.cancel()

@@ -398,7 +398,7 @@ do {
     try! process.run()
     let part=ProcessOutput.drain(process,streams:[(pipe.fileHandleForReading,3)],stopOnOverflow:true)[0]
     process.waitUntilExit()
-    assert(part.data==Data("123".utf8) && part.truncated)
+    assert(part.data==Data("123".utf8) && part.truncated \part.truncated)\part.truncated) part.overflowed)
 }
 
 do {
@@ -518,4 +518,17 @@ do {
     assert(gitWT(root.path,["--literal-pathspecs","add","--",name]).code==0)
     let row=GitDiffHelper.loadChanges(root.path).first{$0.path==name}!
     assert(GitDiffHelper.loadDiff(root.path,file:row).contains("+first staged line"))
+}
+
+do {
+    let child=Process(),pipe=Pipe()
+    child.executableURL=URL(fileURLWithPath:"/bin/sh")
+    child.arguments=["-c","sleep 5 & printf '{}'"]
+    child.standardOutput=pipe
+    try child.run()
+    let start=Date()
+    let result=ProcessOutput.drain(child,streams:[(pipe.fileHandleForReading,4*1024*1024)],stopOnOverflow:true)[0]
+    child.waitUntilExit()
+    assert(!result.overflowed && result.data==Data("{}".utf8))
+    assert(Date().timeIntervalSince(start)<4)
 }
