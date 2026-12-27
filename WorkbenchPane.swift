@@ -318,7 +318,7 @@ struct WorkbenchPane:View {
                 } else if controller.previewAsMarkdown {
                     ScrollView{
                         MarkdownTextView(
-                            controller.previewRawText,
+                            blocks:controller.previewMarkdownBlocks,
                             fontSize:12.5,
                             lineSpacing:3.5,
                             workspacePath:url.deletingLastPathComponent().path,

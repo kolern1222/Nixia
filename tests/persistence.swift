@@ -585,3 +585,15 @@ do {
     preview.highlightRange=9000...9000
     assert(preview.previewTarget==nil)
 }
+
+do {
+    let preview=WorkbenchController()
+    preview.previewLines=["# 标题","","正文",""]
+    let expected=MarkdownParser.blocks("# 标题\n\n正文\n",useCache:false)
+    assert(preview.previewMarkdownBlocks==expected)
+    assert(preview.previewMarkdownBlocks==expected)
+    preview.previewLines[0]="# 不同"
+    assert(preview.previewMarkdownBlocks != expected)
+    preview.previewLines=[]
+    assert(preview.previewMarkdownBlocks==MarkdownParser.blocks("",useCache:false))
+}

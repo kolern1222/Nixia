@@ -262,6 +262,7 @@ private struct MarkdownTableView:View {
 struct MarkdownTextView:View {
     @State private var stream=MarkdownParser.Stream()
     let text:String
+    private var preparedBlocks:[MarkdownBlock]?=nil
     var fontSize:CGFloat=13
     var lineSpacing:CGFloat=4
     var isStreaming:Bool=false
@@ -277,6 +278,11 @@ struct MarkdownTextView:View {
         self.workspacePath=workspacePath
         self.onPreviewHTML=onPreviewHTML
         self.onBringCommandOutput=onBringCommandOutput
+    }
+
+    init(blocks:[MarkdownBlock],fontSize:CGFloat,lineSpacing:CGFloat,workspacePath:String?,onPreviewHTML:((String)->Void)?){
+        self.init("",fontSize:fontSize,lineSpacing:lineSpacing,workspacePath:workspacePath,onPreviewHTML:onPreviewHTML)
+        self.preparedBlocks=blocks
     }
 
     private var activeWorkspacePath:String? {
@@ -304,7 +310,7 @@ struct MarkdownTextView:View {
     }
 
     var body:some View {
-        let items=isStreaming ? stream.blocks(text):MarkdownParser.blocks(text)
+        let items=preparedBlocks ?? (isStreaming ? stream.blocks(text):MarkdownParser.blocks(text))
         VStack(alignment:.leading,spacing:6){
             ForEach(items.indices,id:\.self){idx in
                 let block=items[idx]

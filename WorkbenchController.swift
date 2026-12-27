@@ -42,7 +42,10 @@ final class WorkbenchController:ObservableObject {
 
     // 文件预览状态
     @Published var previewURL:URL?
-    @Published var previewLines:[String]=[]
+    @Published var previewLines:[String]=[] {
+        didSet {cachedPreviewBlocks=nil}
+    }
+    private var cachedPreviewBlocks:[MarkdownBlock]?
     @Published var previewImage:NSImage?
     @Published var previewError:String?
     @Published var highlightRange:ClosedRange<Int>?
@@ -86,7 +89,13 @@ final class WorkbenchController:ObservableObject {
         return PreviewTarget(url:url,range:range)
     }
 
-    var previewRawText:String {previewLines.joined(separator:"\n")}
+    // Retain at most the active preview. Large files stay out of the global cache.
+    var previewMarkdownBlocks:[MarkdownBlock] {
+        if let cachedPreviewBlocks {return cachedPreviewBlocks}
+        let blocks=MarkdownParser.blocks(previewLines.joined(separator:"\n"),useCache:false)
+        cachedPreviewBlocks=blocks
+        return blocks
+    }
     var isPreviewMarkdown:Bool {
         guard let ext=previewURL?.pathExtension.lowercased() else{return false}
         return ext == "md" || ext == "markdown"
@@ -322,6 +331,7 @@ final class WorkbenchController:ObservableObject {
     }
 
     func closePane(){
+        cachedPreviewBlocks=nil
         isOpen=false
         resetComparison()
         gitRefreshTicket=UUID()
@@ -409,10 +419,12 @@ final class WorkbenchController:ObservableObject {
                 let isMD=(ext == "md" || ext == "markdown") && lineRange == nil
                 DispatchQueue.global(qos:.userInitiated).async{ [weak self] in
                     let parsed=Self.loadPreviewLines(resolved,limit:previewCap)
+                    let blocks=isMD ? parsed.map{MarkdownParser.blocks($0.joined(separator:"\n"),useCache:false)} : nil
                     DispatchQueue.main.async{
                         guard let self,self.previewLoadTicket==ticket else{return}
                         if let lines=parsed {
                             self.previewLines=lines
+                            if self.isOpen {self.cachedPreviewBlocks=blocks}
                             self.previewAsMarkdown=isMD
                         } else {
                             self.previewLines=[]
