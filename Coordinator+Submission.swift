@@ -456,7 +456,7 @@ extension Coordinator {
             let piece=blocks[index]
             guard !piece.isEmpty else{continue}
             moved.append((index,index==0 ? "=== 原始需求 ===\n"+piece:piece))
-            blocks[index]="\n（本段完整内容见随附交接材料）\n"
+            blocks[index]="\n（本段完整内容见随附交接材料，按片段序号连续拼接正文）\n"
             result=compose()
         }
         guard result.unicodeScalars.count<=maxTask else{return nil}
@@ -466,11 +466,23 @@ extension Coordinator {
         var chunks:[String]=[]
         var chunk=""
         var units=0
-        for scalar in material.unicodeScalars {
-            let width=scalar.value>0xFFFF ? 2:1
-            if units+width>5900 {chunks.append(chunk);chunk="";units=0}
-            chunk.unicodeScalars.append(scalar)
-            units+=width
+        for character in material {
+            let value=String(character)
+            let width=value.utf16.count
+            if units+width>5900 && !chunk.isEmpty {chunks.append(chunk);chunk="";units=0}
+            if width<=5900 {
+                chunk.append(character)
+                units+=width
+            } else {
+                // A single oversized grapheme may contain thousands of
+                // scalars. Preserve its scalar sequence in ordered pieces.
+                for scalar in value.unicodeScalars {
+                    let scalarWidth=scalar.value>0xFFFF ? 2:1
+                    if units+scalarWidth>5900 {chunks.append(chunk);chunk="";units=0}
+                    chunk.unicodeScalars.append(scalar)
+                    units+=scalarWidth
+                }
+            }
         }
         if !chunk.isEmpty {chunks.append(chunk)}
         var pieces:[ContextItemPayload]=[]

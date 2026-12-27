@@ -5,7 +5,7 @@ const input=JSON.parse(data)
 if(input.kind==='codex'||input.kind==='acp'){
   const {resolve}=await import('node:path')
   const {pathToFileURL}=await import('node:url')
-  const joined=[input.text,...(input.context||[]).map(c=>c.text)].join('\\n')
+  const joined=[input.text,...(input.context||[]).map(c=>c.text)].join('\n')
   if(joined.includes('D_FIXTURE_')){
     const {composeWithContext}=await import(pathToFileURL(resolve('agent-host.mjs')).href)
     const composed=composeWithContext(input.text,input.context,input.files)
@@ -18,9 +18,9 @@ if(input.kind==='codex'||input.kind==='acp'){
       expect(composed.includes('FIX_STD_END')&&composed.includes('FIX_ISSUE_END'))
       expect((composed.match(/丙/g)||[]).length===15900)
     }else if(joined.includes('D_FIXTURE_UNICODE')){
-      expect(composed.includes('UNICODE_END') && (composed.match(/e\\u0301/g)||[]).length===9000)
+      expect(composed.includes('UNICODE_END') && (composed.match(/e\u0301/g)||[]).length===9000)
     }else if(joined.includes('D_FIXTURE_SHORT')){
-      const exact='请严格按照以下原始需求、验收标准与工程计划，直接在本机动手落地实现（创建或修改真实文件并完成自检），不要只回复纸面计划。\\n\\n=== 原始需求 ===\\nD_FIXTURE_SHORT\\n\\n=== 验收标准 ===\\nshort criteria\\n\\n=== 工程计划 ===\\nshort plan'
+      const exact='请严格按照以下原始需求、验收标准与工程计划，直接在本机动手落地实现（创建或修改真实文件并完成自检），不要只回复纸面计划。\n\n=== 原始需求 ===\nD_FIXTURE_SHORT\n\n=== 验收标准 ===\nshort criteria\n\n=== 工程计划 ===\nshort plan'
       expect(input.text===exact)
     }else{throw Error('unexpected impossible handoff was sent')}
     console.log(JSON.stringify({done:true,text:'handoff fixture intact'}))
