@@ -30,6 +30,12 @@ try{
   const source=fs.readFileSync('connections.mjs','utf8').replace(/^const rgBin=.*$/m,'const rgBin=undefined')
   fs.writeFileSync(fixture,source)
   const fallback=await import(pathToFileURL(fixture))
+  const snippet='targetword'+'x'.repeat(109)
+  fs.writeFileSync(path.join(root,'unicode.txt'),'İ'.repeat(160)+'\n'+snippet+'🌃\nwrong line')
+  for(const search of [fallback.searchFilesSafe,fallback.searchFilesSafeAsync,searchFilesSafe,searchFilesSafeAsync]){
+    const result=await search(root,'.','targetword',true)
+    assert.deepEqual(result.matches,[{path:'unicode.txt',line:2,snippet}])
+  }
   const ctrl=new AbortController()
   setImmediate(()=>ctrl.abort())
   assert.match((await fallback.searchFilesSafeAsync(root,'.','absent-target',true,ctrl.signal)).error,/中止/)

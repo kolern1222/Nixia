@@ -212,6 +212,10 @@ export function listDirSafe(baseDir,requestedPath='.',jailed=false,vmRelaxed=fal
   }catch(e){return {error:e?.code==='EACCES'||e?.code==='EPERM'?'macOS 未授予此目录访问权限':'读取目录失败'}}
 }
 
+function searchSnippet(line){
+  return line.trim().slice(0,120).replace(/[\uD800-\uDBFF]$/,'')
+}
+
 function searchPlan(resolved,isBlockedSearch,vmRelaxed){
   const skip=new Set([
     '.git','node_modules','.build','DerivedData','dist','build','.next','target',
@@ -270,7 +274,7 @@ function searchPlan(resolved,isBlockedSearch,vmRelaxed){
       start=end+1
       if(!m)continue
       const rel=name.startsWith(resolved.real+'/')?name.slice(resolved.real.length+1):name
-      pushRel(rel,{line:Number(m[1]),snippet:m[2].trim().slice(0,120)})
+      pushRel(rel,{line:Number(m[1]),snippet:searchSnippet(m[2])})
     }
   }
   // Read one extra line per file and one extra hit overall to detect overflow.
@@ -443,11 +447,18 @@ function* walkSearch(resolved,q,isBlockedSearch,{skip,binaryExt}){
           const buf=fs.readFileSync(full)
           if(!buf.includes(0)){
             const txt=buf.toString('utf8')
-            const idx=txt.toLowerCase().indexOf(q)
-            if(idx>=0 && txt.toLowerCase().includes(q,idx+q.length))partial=true
+            const folded=txt.toLowerCase()
+            const idx=folded.indexOf(q)
             if(idx>=0){
-              const lineNo=txt.slice(0,idx).split('\n').length
-              const snippet=txt.split('\n')[lineNo-1]?.trim().slice(0,120)||''
+              if(folded.includes(q,idx+q.length))partial=true
+              // Case conversion can expand a character, but preserves line breaks.
+              let lineNo=1,start=0
+              for(let nl=folded.indexOf('\n');nl>=0&&nl<idx;nl=folded.indexOf('\n',nl+1)){
+                lineNo++
+                start=folded.length===txt.length?nl+1:txt.indexOf('\n',start)+1
+              }
+              const end=txt.indexOf('\n',start)
+              const snippet=searchSnippet(txt.slice(start,end<0?txt.length:end))
               matches.push({path:rel,line:lineNo,snippet})
             }
           }
