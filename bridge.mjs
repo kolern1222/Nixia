@@ -5,6 +5,7 @@ const mismatch='原生会话与工程不匹配。'
 const incomplete='请先在原生端完成本轮，再重新读取。'
 const missing='未找到上次交接位置，已停止同步。'
 export async function pull(s,path,transport=connect,options={}){
+  options.signal?.throwIfAborted()
   check(path && ['codex','acp'].includes(s.runner) && s.cwd===path && /^[\w-]{1,128}$/.test(s.id),mismatch)
   const history=[]
   let size=0,malformed=false
@@ -89,7 +90,10 @@ export async function pull(s,path,transport=connect,options={}){
     check(JSON.stringify(rows).length<=180000,tooMany)
     check(rows.every(x=>x.answer.trim()),incomplete)
     return {rows}
-  }finally{await client.close()}
+  }finally{
+    await client.close()
+    options.signal?.throwIfAborted()
+  }
 }
 if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href){
   const controller=new AbortController()

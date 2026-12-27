@@ -484,3 +484,6 @@ SQLite 触发器模拟撤销预留失败，原实现只清理退出进程的记�
 
 ## 162 · 避免原生 Codex 历史重复拼接同一条回复
 通过 pull 模拟 thread/read 在同一轮返回同一 ID 的重复 final_answer。原先将四条独立记录拼成五段。优先选最终答案，再按本轮非空消息 ID 去重；保留不同 ID 或没有 ID 的相同正文。node tests/test-bridge.mjs 验证四段正文及 AGY 分页和锚点。未使用真实 Codex 历史。
+
+## 163 · 历史导入在原生进程关闭期间取消时不再输出结果
+真实运行 bridge.mjs，模拟 Codex 返回历史后在 stdin EOF 延迟退出，此时向宿主发 SIGTERM，原宿主仍打印 late。pull 在连接前、关闭后检查取消信号，已有关闭流程照常执行。tests/test-cancel.mjs 验证 stdout 为空、退出码 130、握手及子进程清理；tests/test-bridge.mjs 复测正常导入。Linux 使用离线模拟 CLI。

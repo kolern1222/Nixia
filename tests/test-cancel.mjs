@@ -69,3 +69,45 @@ await import('./shell-text.mjs')
 await import('./watch-start.mjs')
 await import('./start-failure.mjs')
 await import('./ask-parent.mjs')
+
+// A native result can arrive before the user cancels, while the CLI is still closing.
+{
+  const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'nx-bridge-close-')))
+  const cwd=path.join(root,'work'),fake=path.join(root,'fake.cjs')
+  let host,output='',errors=''
+  try{
+    fs.mkdirSync(cwd)
+    fs.copyFileSync('bridge.mjs',path.join(root,'bridge.mjs'))
+    fs.writeFileSync(path.join(root,'connections.mjs'),fs.readFileSync('connections.mjs','utf8')
+      .replace('const exe=isACP?agy:cdx','const exe='+JSON.stringify(fake)))
+    fs.writeFileSync(fake,'#!'+process.execPath+'\n'+`
+      const lines=require('node:readline').createInterface({input:process.stdin})
+      lines.on('line',line=>{
+        const {id,method}=JSON.parse(line)
+        if(id==null)return
+        const thread={cwd:process.cwd(),id:'abc',turns:[{id:'old'},
+          {id:'new',status:'completed',items:[{type:'agentMessage',text:'late'}]}]}
+        console.log(JSON.stringify({id,result:method==='thread/read'?{thread}:{}}))
+      })
+      lines.on('close',()=>{
+        require('node:fs').writeFileSync(__dirname+'/closing','')
+        setTimeout(()=>{},250)
+      })
+    `,{mode:0o700})
+    host=spawn(process.execPath,[path.join(root,'bridge.mjs')],{env:{...process.env,HOME:root},timeout:8000})
+    host.stdout.on('data',b=>output+=b)
+    host.stderr.on('data',b=>errors+=b)
+    const closed=new Promise(resolve=>host.once('close',resolve))
+    host.stdin.end(JSON.stringify({session:{runner:'codex',cwd,id:'abc',turnId:'old'},path:cwd}))
+    for(let i=0;i<300 && host.exitCode===null && !fs.existsSync(path.join(root,'closing'));i++)await sleep(10)
+    assert(fs.existsSync(path.join(root,'closing')),errors+output)
+    host.kill('SIGTERM')
+    const code=await closed
+    assert.equal(output,'')
+    assert.equal(code,130)
+    console.log('Bridge cancellation during native shutdown suppresses late history')
+  }finally{
+    if(host && host.exitCode===null && !host.signalCode)host.kill('SIGKILL')
+    fs.rmSync(root,{recursive:true,force:true})
+  }
+}
