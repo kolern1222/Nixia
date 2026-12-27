@@ -382,17 +382,24 @@ enum MarkdownParser {
             if let hit=inlineCache.object(forKey:key) {return hit.value}
             cacheKey=key
         }
-        let chars=Array(text)
-        let rendered=renderInline(
-            chars,
-            range:0..<chars.count,
-            fontSize:fontSize,
-            weight:baseWeight,
-            italic:false,
-            strike:false,
-            color:color,
-            workspacePath:workspacePath
-        )
+        let rendered:AttributedString
+        // Inline constructs all begin with an ASCII marker. Avoid a Character
+        // array and a second copy of the paragraph when there are none.
+        if !text.utf8.contains(where: { byte in
+            switch byte {
+            case 92,96,91,42,95,126,104:return true // backslash, backtick, [, *, _, ~, h
+            default:return false
+            }
+        }) {
+            var plain=AttributedString(text)
+            plain.font=makeBaseFont(size:fontSize,weight:baseWeight,italic:false)
+            plain.foregroundColor=color
+            rendered=plain
+        } else {
+            let chars=Array(text)
+            rendered=renderInline(chars,range:0..<chars.count,fontSize:fontSize,weight:baseWeight,
+                                  italic:false,strike:false,color:color,workspacePath:workspacePath)
+        }
         if let key=cacheKey {
             inlineCache.setObject(CachedInlineBox(rendered),forKey:key,cost:max(64,byteCount*2))
         }
@@ -507,18 +514,22 @@ enum MarkdownParser {
         guard remaining>=10 else{return nil}
         let prefix8=String(chars[i..<min(end,i+8)]).lowercased()
         guard prefix8.hasPrefix("https://") || prefix8.hasPrefix("http://") else{return nil}
-        var j=i
-        while j<end && !bareStopChars.contains(chars[j]) {j+=1}
+        var j=i,extraRound=0,extraSquare=0
+        while j<end && !bareStopChars.contains(chars[j]) {
+            switch chars[j] {
+            case "(":extraRound-=1
+            case ")":extraRound+=1
+            case "[":extraSquare-=1
+            case "]":extraSquare+=1
+            default:break
+            }
+            j+=1
+        }
         while j>i {
             let tail=chars[j-1]
             if tail == "." || tail == "," || tail == ";" {j-=1;continue}
-            if tail == ")" || tail == "]" {
-                let open:Character = tail == ")" ? "(" : "["
-                let slice=chars[i..<j]
-                let openCount=slice.filter{$0 == open}.count
-                let closeCount=slice.filter{$0 == tail}.count
-                if closeCount>openCount {j-=1;continue}
-            }
+            if tail == ")" && extraRound>0 {extraRound-=1;j-=1;continue}
+            if tail == "]" && extraSquare>0 {extraSquare-=1;j-=1;continue}
             break
         }
         let raw=String(chars[i..<j])

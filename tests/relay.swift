@@ -1969,3 +1969,15 @@ do {
     assert(String(second.characters)=="b|c")
     assert(second==MarkdownParser.inline("b|c",workspacePath:"/tmp/a",useCache:false))
 }
+
+do {
+    let plain=String(repeating:"中文段落🙂 \n",count:2000)
+    let rendered=MarkdownParser.inline(plain,useCache:false)
+    assert(String(rendered.characters)==plain)
+    assert(rendered.runs.allSatisfy{$0.link==nil})
+    let valid="https://example.com/wiki/(test)"
+    let suffix=String(repeating:")].",count:2000)
+    let linked=MarkdownParser.inline(valid+suffix,useCache:false)
+    assert(String(linked.characters)==valid+suffix)
+    assert(linked.runs.compactMap{$0.link}.first?.absoluteString==valid)
+}
