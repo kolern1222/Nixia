@@ -55,8 +55,16 @@ extension RelayView {
         if let traces=step.toolTraces,!traces.isEmpty {
             let groupKey="tl-"+step.id.uuidString
             let isOpen=expandedTools.contains(groupKey)
-            let failCount=traces.filter{$0.status=="failed"}.count
-            let runningTrace=traces.last(where:{$0.status=="running"})
+            var failCount=0,readN=0,editN=0,cmdN=0,totalMs=0
+            var runningTrace:ToolTrace?
+            for tr in traces {
+                if tr.status=="failed" {failCount+=1}
+                if tr.status=="running" {runningTrace=tr}
+                if tr.kind=="read" || tr.kind=="search" {readN+=1}
+                else if tr.kind=="write" || tr.kind=="edit" {editN+=1}
+                else if tr.kind=="command" {cmdN+=1}
+                if let ms=tr.durationMs {totalMs+=ms}
+            }
             VStack(alignment:.leading,spacing:4){
                 Button{
                     if isOpen {expandedTools.remove(groupKey)}
@@ -69,10 +77,6 @@ extension RelayView {
                             Image(systemName:failCount>0 ? "exclamationmark.triangle.fill":"terminal")
                                 .font(.system(size:10)).foregroundStyle(failCount>0 ? rust:sage)
                         }
-                        let readN=traces.filter{$0.kind=="read" || $0.kind=="search"}.count
-                        let editN=traces.filter{$0.kind=="write" || $0.kind=="edit"}.count
-                        let cmdN=traces.filter{$0.kind=="command"}.count
-                        let totalMs=traces.compactMap(\.durationMs).reduce(0,+)
                         let parts=[readN>0 ? "读 \(readN)":nil,editN>0 ? "改 \(editN)":nil,cmdN>0 ? "命令 \(cmdN)":nil].compactMap{$0}
                         let durStr=totalMs>=1000 ? String(format:" · %.1fs",Double(totalMs)/1000) : ""
                         let summarySuffix=parts.isEmpty ? "" : (" · "+parts.joined(separator:" / "))

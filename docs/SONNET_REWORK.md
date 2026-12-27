@@ -21,3 +21,16 @@
 - `Coordinator+Usage.swift`：辅助标题回包逐行解码改为 do/catch 计数，丢弃行数 >0 时写 Host 日志；解码成功但非 done 的行与原来一样忽略，未改用量数值。
 - `Quota.swift`：`Limits.read()` 在键存在但解码失败时记 `NSLog` 后仍回默认；`save()` 编码失败记 `NSLog`。二者成功路径与返回值完全不变。
 - 验证：portable 退出码 0。Linux 未编译 Swift，实机未验证；改动仅为错误分支日志。
+
+## v174 — F5：时间轴聚合改单遍（输出不变）
+
+- `RelayTimeline.swift`：步骤卡片的失败/运行/读/改/命令计数与总时长由 5 次遍历（4×filter + last + compactMap）改为一次循环，`runningTrace` 仍取最后一个 running，计数口径逐项一致。未采纳"移入模型写路径"：那会改变数据模型、需在 Runner 增量维护，Linux 无法编译验证、回归面覆盖整个事件应用段，与最小修改冲突。
+- 验证：portable 退出码 0；diff 仅该聚合块。实机性能未量化（无 Mac）。
+
+## F6 — 已核实，未修改
+
+- `MarkdownParser.Stream.blocks` 仅在空行/块结束处推进稳定边界，长单段无边界时尾部每 delta 全量 `parseBlocks` 属实。但审计建议的"换行即推进"会冻结段落续行，后续行若构成 Setext 标题下划线、列表续行或表格行将改变解析结果，属行为变化且 Linux 无法编译回归。列为未完成，建议待 Mac 实机 + 专用小测试后再议。
+
+## F2 — 已核实，未修改
+
+- `main.swift` ask 通道确为 `Int.max` 无界 drain 属实。但最终答案仍须整体进入内存展示，设上限即输出截断（用户明令禁止），落盘分流属新行为且 Swift 未验证。触发需本地 CLI 异常无限输出，概率待实机。列为未完成，不设新上限。
