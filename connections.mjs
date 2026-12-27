@@ -863,6 +863,8 @@ export function connect(kind, onEvent=()=>{}, options={}) {
     const msg=errHint?`程序已断开：${errHint}`:'程序已断开，请检查版本和登录状态。'
     for(const cb of calls.values())cb.reject(new Notice(msg))
     calls.clear()
+    // A shared transport may be replaced without another call from its owner.
+    close().catch(()=>{})
     emitEvent({method:'disconnected'})
   }
   proc.once('error',fail)

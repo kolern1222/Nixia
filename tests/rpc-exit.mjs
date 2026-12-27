@@ -79,3 +79,26 @@ for(const failed of [false,true]){
     fixture.stderr.destroy()
   }
 }
+
+// A disconnected shared ACP transport may be replaced without an explicit close.
+{
+  const {getEventListeners}=await import('node:events')
+  const {existsSync}=await import('node:fs')
+  const fixture=Object.assign(new EventEmitter(),{
+    stdin:new PassThrough(),stdout:new PassThrough(),stderr:new PassThrough(),exitCode:0
+  })
+  const {signal}=new AbortController()
+  const client=connect('acp',()=>{},{fixture,signal,workspaceMode:'off'})
+  try{
+    assert(existsSync(client.cwd))
+    fixture.emit('close',0)
+    await new Promise(resolve=>setImmediate(resolve))
+    assert.equal(getEventListeners(signal,'abort').length,0)
+    assert.equal(existsSync(client.cwd),false)
+    assert.equal(client.close(),client.close())
+  }finally{
+    await client.close()
+    fixture.stdout.destroy()
+    fixture.stderr.destroy()
+  }
+}
