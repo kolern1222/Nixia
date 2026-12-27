@@ -34,7 +34,7 @@ export function createSessionScanner(base,scanCacheFile){
         states.set(filePath,{
           identity:entry.identity,
           offset:entry.offset,
-          size:entry.size,
+          size:entry.offset<entry.size && !entry.tailChecked ? entry.offset:entry.size,
           time:entry.time,
           ctime:entry.ctime,
           total:entry.total,
@@ -85,6 +85,7 @@ export function createSessionScanner(base,scanCacheFile){
         identity:a.identity,
         offset:a.offset||0,
         size:a.size,
+        ...(a.offset<a.size?{tailChecked:true}:{}),
         time:a.time,
         ctime:a.ctime,
         total:a.total||0,
@@ -130,7 +131,7 @@ export function createSessionScanner(base,scanCacheFile){
     if(p.type==='task_complete'||p.type==='turn_aborted'){
       a.working=false;a.done=t;a.delta=Math.max(0,a.total-a.start);a.aborted=p.type==='turn_aborted'
     }
-    if(p.type!=='token_count')return
+    if(p.type!=='token_count')return true
     const r=p.rate_limits
     if(t>=(a.stamp||0) && isCodexRateSample(r)){a.quota=r;a.stamp=t}
     const u=p.info?.total_token_usage
@@ -146,6 +147,7 @@ export function createSessionScanner(base,scanCacheFile){
     const window=counter(p.info?.model_context_window)
     const tokens=counter(p.info?.last_token_usage?.input_tokens)
     if(window && tokens!=null)a.ctx=Math.min(100,Math.round(1000*tokens/window)/10)
+    return true
   }
 
   // 64 KB 流式字节状态机：命中磁盘缓存且 size/mtime 未变时 0 字节读取。
@@ -166,7 +168,7 @@ export function createSessionScanner(base,scanCacheFile){
       let committedOffset=a.offset
       let length=0
       const consume=bytes=>{
-        if(bytes.includes(eventNeedle))processEventLine(bytes.toString('utf8'),a,f.mtimeMs)
+        if(bytes.includes(eventNeedle))return processEventLine(bytes.toString('utf8'),a,f.mtimeMs)
       }
       while(filePos<f.size){
         const toRead=Math.min(readBuf.length,f.size-filePos)
@@ -191,6 +193,11 @@ export function createSessionScanner(base,scanCacheFile){
           committedOffset=filePos+pos
         }
         filePos+=n
+      }
+      // JSONL permits a final record without LF. A partial JSON value must
+      // remain pending so an append can finish it on the next scan.
+      if(length && length<=lineBuf.length && consume(lineBuf.subarray(0,length))){
+        committedOffset=filePos
       }
       a.offset=committedOffset
       a.size=f.size

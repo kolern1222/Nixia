@@ -67,6 +67,17 @@ try{
   assert.equal(snap().history.at(-1),65)
   fs.appendFileSync(recent,line(66,30))
   assert.equal(snap().history.at(-1),76)
+  const tail=line(78,35).trimEnd()
+  fs.appendFileSync(recent,tail.slice(0,-1))
+  assert.equal(snap().history.at(-1),76)
+  fs.appendFileSync(recent,tail.slice(-1))
+  assert.equal(daily(),88)
+  assert.equal(snap().history.at(-1),88)
+  assert.equal(snap().ctx,35)
+  assert.equal(JSON.parse(fs.readFileSync(cacheFile,'utf8')).entries[recent].offset,fs.statSync(recent).size)
+  fs.appendFileSync(recent,'\n'+line(82,40))
+  assert.equal(snap().history.at(-1),92)
+  assert.equal(daily(),92)
   console.log('Monitor partial JSONL, append, restart and shrink OK')
 }finally{fs.rmSync(home,{recursive:true,force:true})}
 
