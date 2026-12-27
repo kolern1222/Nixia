@@ -162,8 +162,14 @@ extension Coordinator {
 
     func startStep(_ stepId:UUID,ticket id:UUID,plan:Plan,context:[ContextItemPayload]?,files:[FileItemPayload]?,images:[ImageItemPayload]?=nil,stopAfterStage:Int?,resume:ResumePayload?,bypassQuota:Bool=false){
         let p=pet.process("agent-host"),out=Pipe(),errPipe=Pipe(),input=Pipe()
-        let targetJobId=runningJobIds[stepId] ?? job.id
-        let targetJob=(job.id == targetJobId) ? job : (jobs.first(where:{$0.id==targetJobId}) ?? job)
+        let registeredJobId=runningJobIds[stepId]
+        let targetJobId=registeredJobId ?? ([job]+jobs).first(where:{$0.steps.contains{$0.id==stepId}})?.id
+        guard let targetJobId,
+              let targetJob=(job.id == targetJobId) ? job : jobs.first(where:{$0.id==targetJobId}) else{
+            Self.appendHostErrorLog("startStep target job unresolved step=\(stepId.uuidString)")
+            completeStep(stepId,status:.failed,message:"未找到该步骤所属任务，已停止以避免在错误工作区执行。")
+            return
+        }
         let targetParent=targetJob.parentJobId.flatMap{pid in jobs.first{$0.id==pid}}
         let targetWorkspacePath:String? = {
             if let p=targetJob.workspacePath,!p.isEmpty {return p}
