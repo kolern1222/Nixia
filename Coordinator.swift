@@ -133,7 +133,7 @@ final class Coordinator:ObservableObject {
     @Published var draft=Plan() {
         didSet {
             if draft.text != oldValue.text,address != nil,keepConversation,nativeScope == nil,
-               selectedContextIds.isEmpty,!contextClearedManually,draft.mailID == nil,!availableContextSteps.isEmpty {
+               selectedContextIds.isEmpty,!contextClearedManually,draft.mailID == nil,job.steps.contains(where:{$0.isContextCandidate}) {
                 syncAutoContext()
             }
         }

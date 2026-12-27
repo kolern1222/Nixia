@@ -785,11 +785,11 @@ struct ParallelGroupSection<Card:View>:View {
 
     var body:some View {
         let selectable=steps.filter{s in
-            (s.status == .received || s.status == .manual || s.status == .note || s.status == .paused) &&
-            !s.output.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
+            s.isContextCandidate
         }
         let selectableIds=selectable.map(\.id)
-        let allSelected = !selectableIds.isEmpty && selectableIds.allSatisfy{desk.sendingContextIds.contains($0)}
+        let included=desk.sendingContextIds
+        let allSelected = !selectableIds.isEmpty && selectableIds.allSatisfy{included.contains($0)}
         let groupId=steps.first?.parallelGroupId
         let hasActiveWorktree=steps.contains{s in
             guard let wt=s.worktreePath,s.worktreeCleaned != true else{return false}

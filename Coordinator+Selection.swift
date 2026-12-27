@@ -64,8 +64,7 @@ extension Coordinator {
 
     var availableContextSteps:[RelayStep] {
         job.steps.filter { s in
-            (s.status == .received || s.status == .manual || s.status == .note || s.status == .paused) &&
-            !s.output.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
+            s.isContextCandidate
         }
     }
     var supportsNative:Bool {
@@ -154,7 +153,7 @@ extension Coordinator {
     }
     func clearContext(){selectedContextIds.removeAll();autoSelection=[];contextClearedManually=true}
     func selectLatestContext(){
-        if let last=availableContextSteps.last {autoSelection=[];selectedContextIds=[last.id];contextClearedManually=false}
+        if let last=job.steps.last(where:{$0.isContextCandidate}) {autoSelection=[];selectedContextIds=[last.id];contextClearedManually=false}
     }
     func syncAutoContext(){
         if nativeScope != nil {
@@ -162,8 +161,7 @@ extension Coordinator {
             if nativePrevious == nil,let compIdx=job.steps.lastIndex(where:{$0.isCompaction == true}) {
                 var ids:Set<UUID>=[job.steps[compIdx].id]
                 for s in job.steps[(compIdx+1)...] {
-                    if (s.status == .received || s.status == .manual || s.status == .note || s.status == .paused) &&
-                       !s.output.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+                    if s.isContextCandidate {
                         ids.insert(s.id)
                     }
                 }
@@ -182,8 +180,7 @@ extension Coordinator {
         for slot in timelineSlots {
             for s in slot.steps {
                 if let allowed=allowedIds,!allowed.contains(s.id) {continue}
-                if (s.status == .received || s.status == .manual || s.status == .note || s.status == .paused) &&
-                   !s.output.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+                if s.isContextCandidate {
                     chosen.append(s.id)
                 }
             }

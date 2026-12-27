@@ -9,7 +9,8 @@ extension RelayView {
     }
 
     private var contextPopoverContent:some View {
-        let candidates=desk.availableContextSteps
+        let included=desk.sendingContextIds
+        let candidates=desk.job.steps.enumerated().filter{$0.element.isContextCandidate}
         let budget=desk.contextBudgetInfo()
         let usage=desk.taskUsageSummary()
         let pct=Int(round(budget.ratio*100))
@@ -147,7 +148,7 @@ extension RelayView {
                     Spacer()
                     if !candidates.isEmpty {
                         Button("仅上步"){desk.selectLatestContext()}.font(.system(size:11)).foregroundStyle(rust)
-                        if !desk.sendingContextIds.isEmpty {
+                        if !included.isEmpty {
                             Button("清空"){desk.clearContext()}.font(.system(size:11)).foregroundStyle(quiet)
                         }
                     }
@@ -159,10 +160,10 @@ extension RelayView {
                                 Text("主线摘录").font(.system(size:11.5))
                             }.toggleStyle(.checkbox)
                         }
-                        ForEach(candidates){s in
-                            let on=desk.sendingContextIds.contains(s.id)
+                        ForEach(candidates,id:\.element.id){index,s in
+                            let on=included.contains(s.id)
                             Toggle(isOn:Binding(get:{on},set:{_ in desk.toggleContext(s.id)})){
-                                Text("#\(desk.stepIndex(s.id)) \(s.isCompaction == true ? "上下文摘要" : s.status == .note ? "私聊结论":s.recipientLabel)")
+                                Text("#\(index+1) \(s.isCompaction == true ? "上下文摘要" : s.status == .note ? "私聊结论":s.recipientLabel)")
                                     .font(.system(size:11.5)).lineLimit(1)
                             }.toggleStyle(.checkbox)
                         }
@@ -209,7 +210,8 @@ extension RelayView {
     @ViewBuilder
     var contextPillsStrip:some View {
         let activeSideExcerpt=desk.job.isSideChat && desk.includeSideExcerpt
-        let selectedSteps=desk.availableContextSteps.filter{desk.sendingContextIds.contains($0.id)}
+        let included=desk.sendingContextIds
+        let selectedSteps=desk.job.steps.enumerated().filter{included.contains($0.element.id) && $0.element.isContextCandidate}
         if activeSideExcerpt || !selectedSteps.isEmpty {
             ScrollView(.horizontal,showsIndicators:false){
                 HStack(spacing:5){
@@ -221,9 +223,9 @@ extension RelayView {
                         .padding(.horizontal,7).padding(.vertical,2.5)
                         .background(oatColor(0xfbe5d3),in:Capsule())
                     }
-                    ForEach(selectedSteps){s in
+                    ForEach(selectedSteps,id:\.element.id){index,s in
                         HStack(spacing:3){
-                            Text("#\(desk.stepIndex(s.id)) \(s.isCompaction == true ? "上下文摘要" : s.status == .note ? "私聊结论":s.recipientLabel)").lineLimit(1)
+                            Text("#\(index+1) \(s.isCompaction == true ? "上下文摘要" : s.status == .note ? "私聊结论":s.recipientLabel)").lineLimit(1)
                             Button{desk.toggleContext(s.id)}label:{Image(systemName:"xmark.circle.fill").font(.system(size:9.5))}
                         }.font(.system(size:10.5,weight:.medium)).foregroundStyle(sage)
                         .padding(.horizontal,7).padding(.vertical,2.5)

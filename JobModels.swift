@@ -185,6 +185,12 @@ struct ToolTrace:Codable,Identifiable,Equatable {
     var status:String
 }
 struct RelayStep:Codable,Identifiable,Equatable {
+    var isContextCandidate:Bool {
+        guard status == .received || status == .manual || status == .note || status == .paused else{return false}
+        let whitespace=CharacterSet.whitespacesAndNewlines
+        return output.unicodeScalars.contains{!whitespace.contains($0)}
+    }
+
     var id=UUID()
     var at=Date()
     var plan:Plan

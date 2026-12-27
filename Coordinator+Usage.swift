@@ -351,8 +351,7 @@ extension Coordinator {
         let tailSteps:ArraySlice<RelayStep>=lastCompactIdx.map{j.steps[$0...]} ?? j.steps[...]
         let uncompactedCount=tailSteps.filter{s in
             s.isCompaction != true &&
-            (s.status == .received || s.status == .manual || s.status == .note || s.status == .paused) &&
-            !s.output.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
+            s.isContextCandidate
         }.count
         let isNative=(j.id == job.id && activeScope != nil)
         let nonNativeCap:Int = {
@@ -478,8 +477,7 @@ extension Coordinator {
         let lastCompactIdx=job.steps.lastIndex(where:{$0.isCompaction == true})
         let startIdx=lastCompactIdx ?? 0
         let eligible=job.steps[startIdx...].filter{s in
-            (s.status == .received || s.status == .manual || s.status == .note || s.status == .paused) &&
-            !s.output.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
+            s.isContextCandidate
         }
         let nonCompactCount=eligible.filter{$0.isCompaction != true}.count
         let minRequired=manual ? 2 : 3

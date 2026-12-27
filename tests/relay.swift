@@ -1990,3 +1990,16 @@ do {
         assert(String(MarkdownParser.inline(source,useCache:false).characters)==expected)
     }
 }
+
+do {
+    let states:[Outcome]=[.running,.received,.opened,.failed,.stopped,.interrupted,.manual,.paused,.note]
+    var item=RelayStep(plan:Plan(runner:.deepseek,text:"context"))
+    for status in states {
+        item.status=status
+        for body in [""," \n\t","\u{00A0}\u{2028}"," 文字 ","\u{0301}","🙂","\u{200B}"] {
+            item.output=body
+            let eligible=[Outcome.received,.manual,.note,.paused].contains(status)
+            assert(item.isContextCandidate == (eligible && !body.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty))
+        }
+    }
+}
