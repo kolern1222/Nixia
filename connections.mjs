@@ -617,12 +617,18 @@ export function spawnManaged(executable,args,options){
     /bin/sleep 0.8
     kill -KILL "-$1" 2>/dev/null || :
   `
-  const monitor=spawn('/bin/sh',['-c',script,'nixia-watch',String(proc.pid)],{
-    detached:true,stdio:['pipe','ignore','ignore'],env:{PATH:'/usr/bin:/bin'},cwd:'/'
-  })
-  monitor.stdin.on('error',()=>{})
+  let monitor
+  try{
+    monitor=spawn('/bin/sh',['-c',script,'nixia-watch',String(proc.pid)],{
+      detached:true,stdio:['pipe','ignore','ignore'],env:{PATH:'/usr/bin:/bin'},cwd:'/'
+    })
+  }catch{
+    void terminateGroup(proc)
+    return proc
+  }
   monitor.once('error',()=>{void terminateGroup(proc)})
-  proc.once('close',()=>monitor.stdin.end('closed\n'))
+  monitor.stdin?.on('error',()=>{})
+  proc.once('close',()=>monitor.stdin?.end('closed\n'))
   return proc
 }
 
