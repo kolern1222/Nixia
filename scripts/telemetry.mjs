@@ -179,9 +179,19 @@ export function formatTokens(n) {
   return `${Math.round(v)}`;
 }
 
+function hasUsage(bucket) {
+  const used = bucket?.used_percent;
+  return Number.isFinite(used) && used >= 0 && used <= 100;
+}
+
+export function isCodexRateSample(rate) {
+  return (!rate?.limit_id || rate.limit_id === 'codex') &&
+    (hasUsage(rate?.primary) || hasUsage(rate?.secondary));
+}
+
 function normalizeWindowBucket(raw, nowMs) {
-  if (!raw || typeof raw !== 'object') return null;
-  const usedPct = Math.max(0, Math.min(100, Number(raw.used_percent) || 0));
+  if (!hasUsage(raw)) return null;
+  const usedPct = raw.used_percent;
   const remainPct = Math.max(0, Math.min(100, Math.round((100 - usedPct) * 10) / 10));
   const windowMinutes = Number(raw.window_minutes) || 0;
   const resetsAtMs = normalizeResetMs(raw.resets_at);
@@ -307,7 +317,7 @@ export function parseRolloutFile(fileInfo, nowMs = Date.now()) {
         res.isThinking = false;
         res.lastTaskCompleteMs = validTsMs;
       } else if (pt === 'token_count') {
-        if (pl.rate_limits && typeof pl.rate_limits === 'object') {
+        if (validTsMs >= res.rateLimitsTsMs && isCodexRateSample(pl.rate_limits)) {
           res.rawRateLimits = pl.rate_limits;
           res.rateLimitsTsMs = validTsMs;
         }
@@ -531,7 +541,7 @@ export function getSnapshot(options = {}) {
     if (!active) {
       active = { ...parsed, title };
     }
-    if (!latestRateLimits && parsed.rawRateLimits) {
+    if (parsed.rawRateLimits && (!latestRateLimits || parsed.rateLimitsTsMs > latestRateLimitsTs)) {
       latestRateLimits = parsed.rawRateLimits;
       latestRateLimitsTs = parsed.rateLimitsTsMs;
     }

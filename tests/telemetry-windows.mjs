@@ -89,3 +89,27 @@ try {
     assert.equal(report('snapshot').session.totalTokens,14)
   } finally {fs.rmSync(tmp,{recursive:true,force:true})}
 }
+
+{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'nx-quota-order-'))
+  try{
+    const {createSessionScanner}=await import('../session-scan.mjs')
+    const now=Date.now(),dir=path.join(root,'sessions')
+    fs.mkdirSync(dir)
+    const entry=(age,used,limit_id='codex')=>JSON.stringify({
+      type:'event_msg',timestamp:new Date(now-age).toISOString(),
+      payload:{type:'token_count',rate_limits:{limit_id,primary:{used_percent:used},secondary:{}}}
+    })+'\n'
+    const a=path.join(dir,'a.jsonl')
+    fs.writeFileSync(a,entry(500,23)+entry(1500,55)+entry(200,10,'other')+entry(100,null))
+    fs.utimesSync(a,new Date(now-5000),new Date(now-5000))
+    fs.writeFileSync(path.join(dir,'b.jsonl'),entry(3000,70))
+    const current=createSessionScanner(root)().latest
+    assert.equal(current.stamp,now-500)
+    assert.equal(current.quota.primary.used_percent,23)
+    const report=JSON.parse(execFileSync(process.execPath,['scripts/telemetry.mjs','snapshot','--codex-home',root],{env:{HOME:root}}))
+    assert.equal(report.quota.fetchedAtMs,now-500)
+    assert.equal(report.quota.primary.remainPct,77)
+    assert.equal(report.quota.secondary,null)
+  }finally{fs.rmSync(root,{recursive:true,force:true})}
+}

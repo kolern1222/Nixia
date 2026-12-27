@@ -1,6 +1,6 @@
 import {replaceCache} from './cache-file.mjs'
 import fs from 'node:fs'
-import {listActiveSessionFiles,listArchivedSessionFiles} from './scripts/telemetry.mjs'
+import {isCodexRateSample,listActiveSessionFiles,listArchivedSessionFiles} from './scripts/telemetry.mjs'
 
 const pad2=n=>n<10?'0'+n:''+n
 export const day=ms=>{const d=new Date(ms);return `${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())}`}
@@ -25,7 +25,7 @@ export function createSessionScanner(base,scanCacheFile){
       const st=fs.lstatSync(scanCacheFile)
       if(!st.isFile() || st.uid!==process.getuid() || (st.mode&0o022) || st.size>=512*1024)return
       const parsed=JSON.parse(fs.readFileSync(scanCacheFile,'utf8'))
-      if(!parsed || parsed.version!==3 || parsed.zone!==scanZone || !parsed.entries || typeof parsed.entries!=='object')return
+      if(!parsed || parsed.version!==4 || parsed.zone!==scanZone || !parsed.entries || typeof parsed.entries!=='object')return
       for(const [filePath,entry] of Object.entries(parsed.entries)){
         if(!entry || !Number.isFinite(entry.time) || (entry.stamp && !entry.quota) ||
            ![entry.size,entry.offset,entry.total,entry.input,entry.output,entry.start,entry.delta].every(n=>Number.isSafeInteger(n)&&n>=0) ||
@@ -63,7 +63,7 @@ export function createSessionScanner(base,scanCacheFile){
     for(const [k,a] of states.entries()){
       if(a.quota && (a.stamp||0)>bestQuotaStamp){bestQuotaStamp=a.stamp||0;bestQuotaKey=k}
     }
-    const prefix='{"version":3,"zone":'+JSON.stringify(scanZone)+',"entries":{',suffix='}}'
+    const prefix='{"version":4,"zone":'+JSON.stringify(scanZone)+',"entries":{',suffix='}}'
     let bytes=Buffer.byteLength(prefix+suffix)
     const parts=[]
     const keys=[...states.keys()].sort((a,b)=>states.get(b).time-states.get(a).time)
@@ -130,7 +130,7 @@ export function createSessionScanner(base,scanCacheFile){
     }
     if(p.type!=='token_count')return
     const r=p.rate_limits
-    if((!r?.limit_id || r.limit_id==='codex') && (r?.primary||r?.secondary)){a.quota=r;a.stamp=t}
+    if(t>=(a.stamp||0) && isCodexRateSample(r)){a.quota=r;a.stamp=t}
     const u=p.info?.total_token_usage
     if(u){
       a.input=Math.max(a.input||0,counter(u.input_tokens)??0)
