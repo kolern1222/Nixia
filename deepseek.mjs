@@ -372,8 +372,18 @@ async function singleRound(body,key,wantStream,recommend,lane,options,saveUsage)
       }
       return {full,reasoning,cut,finishReason,toolCalls,usage,streamed:true}
     }
-    const data = await response.json()
-    saveUsage(data.usage, recommend ? 'recommend' : lane)
+    let data
+    try {
+      data = await response.json()
+    } catch (error) {
+      if (timedOut || options.signal?.aborted) throw error
+      return {error:'DeepSeek 响应不完整，本轮未完成，请重试。'}
+    } finally {
+      saveUsage(data?.usage, recommend ? 'recommend' : lane)
+    }
+    if (!data || typeof data !== 'object' || Array.isArray(data)) {
+      return {error:'DeepSeek 响应不完整，本轮未完成，请重试。'}
+    }
     const item = data.choices?.[0]
     const msg = item?.message || {}
     const toolCalls = Array.isArray(msg.tool_calls) ? msg.tool_calls : []

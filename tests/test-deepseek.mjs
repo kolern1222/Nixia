@@ -56,6 +56,25 @@ try {
     if(expected)assert.equal(answer.text,expected)
     else assert.ok(answer.error)
   }
+  {
+    const {usageToday,statisticsFile}=await import('../ds-usage.mjs')
+    const {DatabaseSync}=await import('node:sqlite')
+    const before=usageToday()
+    for(const payload of ['{"choices":','null']){
+      global.fetch=async()=>new Response(payload,{status:200})
+      const answer=await deepSeek('incomplete','off',[],false,'chat',1000000)
+      assert.ok(answer.error)
+    }
+    global.fetch=async()=>Response.json({usage:{total_tokens:7},choices:[{message:{content:'ok'}}]})
+    assert.equal((await deepSeek('ok','off',[],false,'chat',1000000)).text,'ok')
+    const after=usageToday()
+    assert.equal(after.missing,before.missing+2)
+    assert.equal(after.calls,before.calls+3)
+    assert.equal(after.total,before.total+7)
+    const db=new DatabaseSync(statisticsFile(),{readOnly:true})
+    try{assert.equal(db.prepare('SELECT count(*) AS n FROM pending_usage').get().n,0)}
+    finally{db.close()}
+  }
   const fixture=tmp+'/stub.mjs'
   fs.writeFileSync(fixture,"global.fetch=async()=>Response.json({choices:[{message:{content:'ok'}}]})")
   const run=(...args)=>spawn(process.execPath,['--import',fixture,'ask.mjs','deepseek','off',...args],{env:{HOME:tmp}})
