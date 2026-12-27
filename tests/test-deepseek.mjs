@@ -335,6 +335,30 @@ try {
     const ok=await deepSeek('joined','off',[],false,'relay',0,'deepseek-flash',undefined,{onDelta:()=>{}})
     assert.equal(ok.text,'joined')
   }
+  {
+    const content='边界🌃'
+    for(const sep of ['\r','\r\n','\n']){
+      const event=JSON.stringify({choices:[{delta:{content}}],padding:Array(99).fill(1)},null,2)
+      const bytes=new TextEncoder().encode(event.split('\n').map(line=>'data: '+line).join(sep)+sep+sep+'data: [DONE]'+sep+sep)
+      global.fetch=async()=>new Response(new ReadableStream({start(ctrl){
+        for(const b of bytes)ctrl.enqueue(Uint8Array.of(b))
+        ctrl.close()
+      }}),{headers:{'content-type':'text/event-stream'}})
+      const received=[]
+      const parse=JSON.parse
+      let attempts=0
+      try{
+        JSON.parse=(text,...args)=>{
+          if(typeof text==='string' && text.startsWith('{\n"choices"'))attempts++
+          return parse(text,...args)
+        }
+        const result=await deepSeek('split','off',[],false,'relay',0,'deepseek-flash',undefined,{onDelta:t=>received.push(t)})
+        assert.equal(result.text,content)
+        assert.deepEqual(received,[content])
+        assert.ok(attempts===1,'reparsed incomplete JSON '+attempts)
+      }finally{JSON.parse=parse}
+    }
+  }
   // v495: premature SSE disconnect with partial tool_calls blocks execution
   {
     let executed=0

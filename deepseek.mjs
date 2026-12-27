@@ -306,18 +306,8 @@ async function singleRound(body,key,wantStream,recommend,lane,options,saveUsage)
         if (part.length < safe.length) cut = true
         if (part) { full += part; options.onDelta(part) }
       }
-      let fragment = '', malformed = false
-      const processLine = rawLine => {
-        const line = rawLine.trim()
-        if (!line && fragment) { malformed = true; fragment = '' }
-        if (!line.startsWith('data:')) return
-        const payload = line.slice(5).trim()
-        if (payload === '[DONE]') { sawDone = true; return }
-        if (!payload) return
-        let evt
-        const data = fragment ? fragment + '\n' + payload : payload
-        try { evt = JSON.parse(data) } catch { fragment = data; return }
-        fragment = ''
+      let fragments = [], malformed = false
+      const accept = evt => {
         if (!evt || typeof evt !== 'object' || Array.isArray(evt) || evt.error) {
           malformed = true
           return
@@ -340,28 +330,61 @@ async function singleRound(body,key,wantStream,recommend,lane,options,saveUsage)
           }
         }
       }
+      const finishEvent = () => {
+        if (!fragments.length) return
+        const data = fragments.join('\n')
+        fragments = []
+        let event
+        try { event = JSON.parse(data) } catch { malformed = true; return }
+        accept(event)
+      }
+      const processLine = raw => {
+        const line = raw.trim()
+        if (!line) { finishEvent(); return }
+        if (!line.startsWith('data:')) return
+        const payload = line.slice(5).trim()
+        if (payload === '[DONE]') { finishEvent(); sawDone = true; return }
+        if (!payload) return
+        // Keep one-line events immediate. Join multipart JSON once at the boundary.
+        if (fragments.length) { fragments.push(payload); return }
+        let event
+        try { event = JSON.parse(payload) } catch { fragments.push(payload); return }
+        accept(event)
+      }
+      let afterCR = false
+      const consume = chunk => {
+        let start = 0
+        for (let i = 0; i < chunk.length; i++) {
+          const code = chunk.charCodeAt(i)
+          if (afterCR && code === 10) { afterCR = false; start = i + 1; continue }
+          afterCR = code === 13
+          if (!afterCR && code !== 10) continue
+          processLine(buf + chunk.slice(start, i))
+          buf = ''
+          if (sawDone) return
+          start = i + 1
+        }
+        buf += chunk.slice(start)
+      }
       try{
-        streaming: for await (const rawChunk of response.body) {
+        for await (const rawChunk of response.body) {
           resetIdle()
           options.onActivity?.()
-          buf += typeof rawChunk === 'string' ? rawChunk : decoder.decode(rawChunk, {stream:true})
-          let nl
-          while ((nl = buf.indexOf('\n')) >= 0) {
-            const line = buf.slice(0, nl)
-            buf = buf.slice(nl + 1)
-            processLine(line)
-            if(sawDone)break streaming
-          }
+          consume(typeof rawChunk === 'string' ? rawChunk : decoder.decode(rawChunk, {stream:true}))
+          if (sawDone) break
         }
-        buf += decoder.decode()
-        if (!sawDone && buf.trim()) processLine(buf)
+        if (!sawDone) {
+          consume(decoder.decode())
+          if (buf.trim()) processLine(buf)
+          finishEvent()
+        }
       }catch(error){
         if(!timedOut && !options.signal?.aborted){
           return {error:'DeepSeek 流式连接提前中断，本轮未完成。',usage}
         }
         throw error
       }finally{saveUsage(usage,lane)}
-      if (malformed || fragment) return {error:'DeepSeek 流式响应不完整，本轮未完成，请重试。',usage}
+      if (malformed) return {error:'DeepSeek 流式响应不完整，本轮未完成，请重试。',usage}
       const toolCalls = [...toolMap.entries()].sort((a,b)=>a[0]-b[0]).map(([,v])=>v)
       if (!sawDone && !finishReason) {
         if (toolCalls.length > 0) {
