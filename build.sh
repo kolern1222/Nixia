@@ -33,25 +33,31 @@ codesign --verify --deep --strict "$stage/Nixia.app"
 mkdir -p dist
 incoming=$(mktemp -d dist/.nixia.XXXXXX)
 previous="dist/Nixia-previous-$(date +%s)-$$.app"
-restore_previous=0
+installing=0
 cleanup() {
-    if [ "$restore_previous" = 1 ] && [ -e "$previous" ] && [ ! -e dist/Nixia.app ]; then
-        mv "$previous" dist/Nixia.app
+    trap '' HUP INT TERM
+    if [ "$installing" = 1 ]; then
+        # A missing incoming bundle means the final rename already completed.
+        if [ ! -e "$incoming/Nixia.app" ] && [ -e dist/Nixia.app ]; then
+            mv dist/Nixia.app "$incoming/Nixia.app"
+        fi
+        if [ -e "$previous" ] && [ ! -e dist/Nixia.app ]; then
+            mv "$previous" dist/Nixia.app
+        fi
     fi
     rm -r "$stage" "$incoming"
 }
 trap cleanup EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 ditto "$stage/Nixia.app" "$incoming/Nixia.app"
 codesign --verify --deep --strict "$incoming/Nixia.app"
+installing=1
 if [ -e dist/Nixia.app ]; then
-    restore_previous=1
     mv dist/Nixia.app "$previous"
 fi
 mv "$incoming/Nixia.app" dist/Nixia.app
-codesign --verify --deep --strict dist/Nixia.app || {
-    status=$?
-    mv dist/Nixia.app "$incoming/Nixia.app"
-    exit "$status"
-}
-restore_previous=0
+codesign --verify --deep --strict dist/Nixia.app
+installing=0
 echo "Built dist/Nixia.app"
