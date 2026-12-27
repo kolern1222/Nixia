@@ -17,3 +17,9 @@
 Mac run 52087730715 / job 161059005168，Node 22.24.0 的便携 test-host v481 在大型文件匹配断言处失败，原生构建尚未开始。对照 183 与冻结 eae036c，完整搜索实现逐字节一致（SHA-256 6d220c4435913bf2f44cd872e5f6e25e02a372d256818a4669504faae4073b1e）；Linux 真实 rg 和仅在测试模块强制 rgBin 不可用分别运行原 77,018 字节夹具：两版真实 rg 均命中 large.swift 第11001行；两版无 rg fallback 均不命中，原断言均失败。CI旧日志无 rg 可执行路径记录，故并未证明 Mac 未安装 rg。
 
 该测试把可选 rg 的 512 KiB 内容搜索能力强加给只扫描 <=64 KiB 的既有 JS fallback。保持生产逻辑与预算逐字节不变，仅增强测试：原大型文件保留且增加小文件；已配置可执行 rg 时要求两个精确匹配，缺失时要求小文件精确命中和实际 fallback；另强制无 rg 测 65,536/65,537 字节临界和大文件名可检索，实有 rg 则两个临界都必须匹配。实际 Mac 待重新跑全门禁。
+
+## 第二次 Mac CI 的 telemetry 入口修复
+
+Mac run 52088699876 / job 161062077160：大型文件搜索及文件完整性测试已过，portable 在 tests/telemetry-windows.mjs:50 的 Unicode/# 复制 CLI 返回空 stdout、JSON.parse 失败，真实 native 尚未运行。182后本批没有改 telemetry.mjs。独立 Linux POSIX 目录符号链接和文件别名实际复现：Node ESM import.meta.url 是正则真实路径，argv[1] 保留调用的符号链接别名；旧入口比较失败而退出0、stderr/ stdout均为空，完全符合实际错误形态。Mac /var→/private/var 是高度吻合的路径机制，但没有此次 Mac 实际路径对比日志，不宣称独立确认 runner 使用了该别名。
+
+修生产 CLI 入口最小路径比较：词法路径相同仍快路径；不同则比较双方 realpath、失败（如 argv 未给定/不存在）返回 false。原 Unicode/# 文件、实际目录/文件符号链接、普通 import 以及不存在/缺省 argv 的回归在 Linux 全通过；CLI 统计与缓存实现未改。下一次真实 Mac 独立门禁须运行便携、构建、原生测试。
