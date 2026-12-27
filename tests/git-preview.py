@@ -17,3 +17,20 @@ with tempfile.TemporaryDirectory() as root:
     assert preview.returncode==0 and b'+first staged line' in preview.stdout
     assert git('diff','--cached','--name-only','-z').stdout==name.encode()+b'\0'
     print('Unborn HEAD preview and literal path OK')
+
+    assert git('-c','user.name=Nixia','-c','user.email=test@localhost','commit','-qm','initial').returncode==0
+    Path(root,'HEAD').write_text('not a revision\n')
+    Path(root,name).write_text('tracked change\n')
+    import json
+    import re
+    source=Path('Coordinator+Git.swift').read_text()
+    for pattern in [r'args:(\["diff","--name-only","-z",diffBase.*?\])',
+                    r'sensitiveTracked.isEmpty \? (\["diff","--binary",diffBase.*?\])']:
+        args=json.loads(re.search(pattern,source).group(1).replace('diffBase','"HEAD"'))
+        result=git(*args)
+        assert result.returncode==0,result.stderr
+        if '--binary' in args:
+            assert b'+tracked change' in result.stdout
+        else:
+            assert result.stdout==name.encode()+b'\0'
+    print('Git worktree diff with HEAD filename OK')

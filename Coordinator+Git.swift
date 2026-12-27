@@ -330,7 +330,7 @@ extension Coordinator {
             diffBase=tree
         }
         let allTracked:[String]
-        if let nameRes=runGitSync(cwd:worktreePath,args:["diff","--name-only","-z",diffBase]),nameRes.code==0,!nameRes.truncated {
+        if let nameRes=runGitSync(cwd:worktreePath,args:["diff","--name-only","-z",diffBase,"--"]),nameRes.code==0,!nameRes.truncated {
             allTracked=Array(Set(nameRes.stdout.split(separator:"\0").map(String.init).filter{!$0.isEmpty})).sorted()
         } else {
             return (false,0,0,"无法读取隔离目录的已跟踪改动列表。")
@@ -341,7 +341,7 @@ extension Coordinator {
         if safeTracked.isEmpty {
             patchData=Data()
         } else {
-            let diffArgs = sensitiveTracked.isEmpty ? ["diff","--binary",diffBase] : ["diff","--binary",diffBase,"--"]+safeTracked
+            let diffArgs = sensitiveTracked.isEmpty ? ["diff","--binary",diffBase,"--"] : ["diff","--binary",diffBase,"--"]+safeTracked
             guard let patchRes=runGitBytes(cwd:worktreePath,args:diffArgs),patchRes.code==0,!patchRes.truncated else{
                 return (false,0,0,"无法读取隔离目录的变更补丁（可能过大）。")
             }
