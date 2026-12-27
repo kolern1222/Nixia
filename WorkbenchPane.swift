@@ -354,14 +354,13 @@ struct WorkbenchPane:View {
                         }
                         .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
                         .background(wbPaper)
-                        .onAppear{
-                            if let target=controller.highlightRange?.lowerBound,controller.previewLines.count>20 {
-                                DispatchQueue.main.async{proxy.scrollTo(target,anchor:.center)}
-                            }
-                        }
-                        .onChange(of:controller.highlightRange){_,next in
-                            if let target=next?.lowerBound {
-                                withAnimation(.easeOut(duration:0.2)){proxy.scrollTo(target,anchor:.center)}
+                        .onChange(of:controller.previewTarget,initial:true){_,target in
+                            guard let target else{return}
+                            DispatchQueue.main.async{
+                                guard controller.previewTarget==target else{return}
+                                withAnimation(.easeOut(duration:0.2)){
+                                    proxy.scrollTo(target.range.lowerBound,anchor:.center)
+                                }
                             }
                         }
                     }

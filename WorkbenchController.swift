@@ -74,6 +74,18 @@ final class WorkbenchController:ObservableObject {
     private static let imageExts:Set<String>=["png","jpg","jpeg","gif","webp","heic","tiff","bmp"]
     private static let browserLocalExts:Set<String>=["html","htm","svg","pdf"]
 
+    struct PreviewTarget:Equatable {
+        let url:URL
+        let range:ClosedRange<Int>
+    }
+
+    // A background read publishes the URL and highlight before the lines exist.
+    var previewTarget:PreviewTarget? {
+        guard let url=previewURL,let range=highlightRange,range.lowerBound>0,
+              range.lowerBound<=previewLines.count else{return nil}
+        return PreviewTarget(url:url,range:range)
+    }
+
     var previewRawText:String {previewLines.joined(separator:"\n")}
     var isPreviewMarkdown:Bool {
         guard let ext=previewURL?.pathExtension.lowercased() else{return false}

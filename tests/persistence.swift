@@ -566,3 +566,22 @@ do {
     pet.monitor=prior
     pet.exiting=wasExiting
 }
+
+do {
+    let preview=WorkbenchController()
+    let file=directory.appendingPathComponent("large-scroll.txt")
+    let other=directory.appendingPathComponent("other-scroll.txt")
+    let content=String(repeating:"0123456789\n",count:8000)
+    try content.write(to:file,atomically:true,encoding:.utf8)
+    try content.write(to:other,atomically:true,encoding:.utf8)
+    preview.openFile(file,lineRange:7000...7001)
+    assert(preview.previewTarget==nil)
+    waitForTask{preview.previewTarget != nil}
+    let first=preview.previewTarget
+    assert(first?.range.lowerBound==7000)
+    preview.openFile(other,lineRange:7000...7001)
+    waitForTask{preview.previewTarget != nil}
+    assert(preview.previewTarget != first)
+    preview.highlightRange=9000...9000
+    assert(preview.previewTarget==nil)
+}
