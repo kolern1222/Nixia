@@ -56,12 +56,51 @@ export function createSessionScanner(base,scanCacheFile){
     }catch{}
   }
 
+  // Ingest replaces a state on every successful update. Unchanged entries can
+  // reuse their JSON until the daily cutoff changes. Retain only sizes for overflow.
+  let encoded=new WeakMap(),encodedDay
+  function encodeEntry(k,a,cutoffDay){
+    const prunedDaily={}
+    if(a.daily && typeof a.daily==='object'){
+      for(const [dk,dv] of Object.entries(a.daily)){
+        if(dk>=cutoffDay)prunedDaily[dk]=dv
+      }
+    }
+    const entry={
+      identity:a.identity,
+      offset:a.offset||0,
+      size:a.size,
+      ...(a.offset<a.size?{tailChecked:true}:{}),
+      time:a.time,
+      ctime:a.ctime,
+      total:a.total||0,
+      input:a.input||0,
+      output:a.output||0,
+      daily:prunedDaily,
+      start:a.start||0,
+      done:a.done||0,
+      delta:a.delta||0,
+      working:!!a.working,
+      aborted:!!a.aborted,
+      begin:a.begin||0,
+      stamp:a.stamp||0,
+      ...(a.quota?{quota:a.quota}:{}),
+      ...(typeof a.hit==='number'?{hit:a.hit}:{}),
+      ...(typeof a.ctx==='number'?{ctx:a.ctx}:{})
+    }
+    return JSON.stringify(k)+':'+JSON.stringify(entry)
+  }
+
   function saveScanCache(now){
     if(!scanCacheFile || !cacheDirty)return
     cacheDirty=false
     const cutoff=new Date(now)
     cutoff.setDate(cutoff.getDate()-130)
     const cutoffDay=day(cutoff)
+    if(encodedDay!==cutoffDay){
+      encodedDay=cutoffDay
+      encoded=new WeakMap()
+    }
     let bestQuotaKey='', bestQuotaStamp=-1
     for(const [k,a] of states.entries()){
       if(a.quota && (a.stamp||0)>bestQuotaStamp){bestQuotaStamp=a.stamp||0;bestQuotaKey=k}
@@ -77,41 +116,21 @@ export function createSessionScanner(base,scanCacheFile){
     for(const k of keys){
       const a=states.get(k)
       if(!Number.isFinite(a.size) || !Number.isFinite(a.time))continue
-      const prunedDaily={}
-      if(a.daily && typeof a.daily==='object'){
-        for(const [dk,dv] of Object.entries(a.daily)){
-          if(dk>=cutoffDay)prunedDaily[dk]=dv
-        }
-      }
-      const entry={
-        identity:a.identity,
-        offset:a.offset||0,
-        size:a.size,
-        ...(a.offset<a.size?{tailChecked:true}:{}),
-        time:a.time,
-        ctime:a.ctime,
-        total:a.total||0,
-        input:a.input||0,
-        output:a.output||0,
-        daily:prunedDaily,
-        start:a.start||0,
-        done:a.done||0,
-        delta:a.delta||0,
-        working:!!a.working,
-        aborted:!!a.aborted,
-        begin:a.begin||0,
-        stamp:a.stamp||0,
-        ...(a.quota?{quota:a.quota}:{}),
-        ...(typeof a.hit==='number'?{hit:a.hit}:{}),
-        ...(typeof a.ctx==='number'?{ctx:a.ctx}:{})
-      }
-      const part=JSON.stringify(k)+':'+JSON.stringify(entry)
-      const cost=Buffer.byteLength(part)+(parts.length?1:0)
-      if(bytes+cost>=480*1024){
+      const prior=encoded.get(a)
+      const separator=parts.length?1:0
+      if(prior && bytes+prior.size+separator>=480*1024){
+        if(prior.part)encoded.set(a,{size:prior.size})
         continue
       }
+      const part=prior?.part??encodeEntry(k,a,cutoffDay)
+      const size=prior?.size??Buffer.byteLength(part)
+      if(bytes+size+separator>=480*1024){
+        encoded.set(a,{size})
+        continue
+      }
+      if(!prior?.part)encoded.set(a,{size,part})
       parts.push(part)
-      bytes+=cost
+      bytes+=size+separator
     }
     const body=prefix+parts.join(',')+suffix
     try{replaceCache(scanCacheFile,body)}catch{cacheDirty=true}

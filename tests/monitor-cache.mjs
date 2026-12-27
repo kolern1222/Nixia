@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import {createSessionScanner} from '../session-scan.mjs'
 import os from 'node:os'
 import path from 'node:path'
 import assert from 'node:assert/strict'
@@ -28,4 +29,26 @@ try{
   assert(cache.entries[path.join(dir,'示例-00000.jsonl')].quota)
   assert(cache.entries[path.join(dir,'示例-02999.jsonl')])
   assert.equal(run().history.at(-1),3000)
+  const scan=createSessionScanner(path.dirname(dir),file)
+  const now=Date.now()
+  assert.equal(scan(now).history.at(-1),3000)
+  const append=path.join(dir,'示例-02999.jsonl')
+  const event=total=>JSON.stringify({type:'event_msg',timestamp:new Date(now).toISOString(),
+    payload:{type:'token_count',info:{total_token_usage:{total_tokens:total}}}})+'\n'
+  const stringify=JSON.stringify
+  let encoded=0
+  try{
+    JSON.stringify=(value,...args)=>{
+      if(value?.identity)encoded++
+      return stringify(value,...args)
+    }
+    for(let i=2;i<=4;i++){
+      fs.appendFileSync(append,event(i))
+      assert.equal(scan(now).history.at(-1),2999+i)
+    }
+  }finally{JSON.stringify=stringify}
+  assert(encoded>=3 && encoded<30,'Unchanged session entries should reuse their encoding')
+  assert(fs.statSync(file).size<480*1024)
+  assert.equal(run().history.at(-1),3003)
+  console.log('3000 sessions, three appends, entries serialized',encoded)
 }finally{fs.rmSync(home,{recursive:true,force:true})}
