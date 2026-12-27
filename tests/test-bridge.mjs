@@ -16,6 +16,13 @@ const mock=(kind,event)=>({cwd,send(){},async close(){},async rpc(method){
   }
 }})
 assert.deepEqual((await pull(s,cwd,mock)).rows,[{turnId:'new',question:'hello',answer:'done'}])
+{
+  const original=turn.items
+  const final={type:'agentMessage',phase:'final_answer',text:'done'}
+  turn.items=[original[0],{...final,id:'same'},{...final,id:'same'},{...final,id:'other'},final,final]
+  assert.equal((await pull(s,cwd,mock)).rows[0].answer,Array(4).fill('done').join('\n\n'))
+  turn.items=original
+}
 await assert.rejects(pull(s,'/other',mock))
 turn.status='inProgress'
 await assert.rejects(pull(s,cwd,mock))

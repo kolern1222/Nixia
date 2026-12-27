@@ -37,8 +37,15 @@ export async function pull(s,path,transport=connect,options={}){
         check(t.status==='completed' && t.id,incomplete)
         const messages=t.items.filter(i=>i.type==='agentMessage')
         const final=messages.filter(i=>i.phase==='final_answer')
+        const seen=new Set()
+        const replies=(final.length?final:messages).filter(item=>{
+          if(item.id==null || item.id==='')return true
+          if(seen.has(item.id))return false
+          seen.add(item.id)
+          return true
+        })
         return {turnId:t.id,question:t.items.filter(i=>i.type==='userMessage').flatMap(i=>i.content).filter(i=>i.type==='text').map(i=>i.text).join('\n'),
-          answer:(final.length?final:messages).map(i=>i.text).join('\n\n')}
+          answer:replies.map(i=>i.text).join('\n\n')}
       })
     }else{
       const init=await client.rpc('initialize',{protocolVersion:1,clientCapabilities:{},clientInfo})
