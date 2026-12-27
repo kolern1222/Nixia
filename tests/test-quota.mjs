@@ -109,6 +109,25 @@ try {
   assert.equal(duringCallback.error,undefined)
   assert.equal(usageToday().total,dailyLimit-1)
   global.fetch=()=>{throw Error('unexpected request')}
+  {
+    const {DatabaseSync}=await import('node:sqlite')
+    const spent=usageToday().total
+    const sibling=reserveUsage(spent+100,3)
+    const transient=reserveUsage(spent+100,7)
+    const db=new DatabaseSync(statisticsFile())
+    try{
+      db.exec("CREATE TRIGGER busy_release BEFORE DELETE ON pending_usage BEGIN SELECT RAISE(ABORT,'busy'); END")
+      transient.release()
+      db.exec('DROP TRIGGER busy_release')
+      const retry=reserveUsage(spent+5,1)
+      assert.equal(retry.error,undefined)
+      retry.release()
+      const rows=db.prepare('SELECT amount FROM pending_usage').all()
+      assert.deepEqual(rows.map(row=>row.amount),[3])
+      assert(reserveUsage(spent+3,1).error)
+      assert.equal(usageToday().total,spent)
+    }finally{sibling.release();db.close()}
+  }
   // v456 回归：磁盘水合、串行重型队列、内存压力守卫、本地 Codex 额度跳过冗余探测
   const hydrateFile=path.join(root,'shared-quota-test.json')
   const hNow=Date.now()

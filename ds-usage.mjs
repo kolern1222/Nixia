@@ -67,6 +67,19 @@ function openLedger(){
     }catch(error){db.close();throw error}
 }
 
+// Only retry releases explicitly requested by this process. Another request
+// can still own a live reservation with the same PID.
+const deferredReleases=new Map()
+function retryReleases(db,file){
+  for(const [remove,ledger] of deferredReleases){
+    if(ledger!==file)continue
+    try{
+      remove(db)
+      deferredReleases.delete(remove)
+    }catch{break}
+  }
+}
+
 // Write transactions never span network I/O. Only the existing daily guard
 // uses provisional amounts. They are excluded from the displayed totals.
 export function reserveUsage(daily,estimate){
@@ -74,6 +87,7 @@ export function reserveUsage(daily,estimate){
   let db
   try{
     db=openLedger()
+    retryReleases(db,file)
     db.exec('BEGIN IMMEDIATE')
     db.exec('CREATE TABLE IF NOT EXISTS pending_usage(id INTEGER PRIMARY KEY AUTOINCREMENT,day TEXT,pid INTEGER,amount INTEGER)')
     db.prepare('DELETE FROM pending_usage WHERE day<>?').run(day)
@@ -101,14 +115,17 @@ export function reserveUsage(daily,estimate){
         if(!settled)settled=storeUsage(usage,lane,new Date(),removePending)===true
       },
       release(){
-      if(settled)return
+        if(settled)return
         let connection
         try{
           connection=new DatabaseSync(file)
           connection.exec('PRAGMA busy_timeout=1500')
           removePending(connection)
           settled=true
-        }catch{ /* A later guard reaps departed owners. */ }
+        }catch{
+          deferredReleases.set(removePending,file)
+          settled=true
+        }
         finally{connection?.close()}
       }
     }
