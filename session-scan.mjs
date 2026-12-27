@@ -25,10 +25,10 @@ export function createSessionScanner(base,scanCacheFile){
       const st=fs.lstatSync(scanCacheFile)
       if(!st.isFile() || st.uid!==process.getuid() || (st.mode&0o022) || st.size>=512*1024)return
       const parsed=JSON.parse(fs.readFileSync(scanCacheFile,'utf8'))
-      if(!parsed || parsed.version!==2 || parsed.zone!==scanZone || !parsed.entries || typeof parsed.entries!=='object')return
+      if(!parsed || parsed.version!==3 || parsed.zone!==scanZone || !parsed.entries || typeof parsed.entries!=='object')return
       for(const [filePath,entry] of Object.entries(parsed.entries)){
         if(!entry || !Number.isFinite(entry.time) || (entry.stamp && !entry.quota) ||
-           ![entry.size,entry.offset,entry.total,entry.start,entry.delta].every(n=>Number.isSafeInteger(n)&&n>=0) ||
+           ![entry.size,entry.offset,entry.total,entry.input,entry.output,entry.start,entry.delta].every(n=>Number.isSafeInteger(n)&&n>=0) ||
            entry.offset>entry.size || !entry.daily || typeof entry.daily!=='object' || Array.isArray(entry.daily) ||
            !Object.entries(entry.daily).every(([key,n])=>/^\d{4}-\d{2}-\d{2}$/.test(key)&&Number.isSafeInteger(n)&&n>=0))continue
         states.set(filePath,{
@@ -37,6 +37,8 @@ export function createSessionScanner(base,scanCacheFile){
           size:entry.size,
           time:entry.time,
           total:entry.total,
+          input:entry.input,
+          output:entry.output,
           daily:entry.daily,
           start:Number(entry.start)||0,
           done:Number(entry.done)||0,
@@ -61,7 +63,7 @@ export function createSessionScanner(base,scanCacheFile){
     for(const [k,a] of states.entries()){
       if(a.quota && (a.stamp||0)>bestQuotaStamp){bestQuotaStamp=a.stamp||0;bestQuotaKey=k}
     }
-    const prefix='{"version":2,"zone":'+JSON.stringify(scanZone)+',"entries":{',suffix='}}'
+    const prefix='{"version":3,"zone":'+JSON.stringify(scanZone)+',"entries":{',suffix='}}'
     let bytes=Buffer.byteLength(prefix+suffix)
     const parts=[]
     const keys=[...states.keys()].sort((a,b)=>states.get(b).time-states.get(a).time)
@@ -84,6 +86,8 @@ export function createSessionScanner(base,scanCacheFile){
         size:a.size,
         time:a.time,
         total:a.total||0,
+        input:a.input||0,
+        output:a.output||0,
         daily:prunedDaily,
         start:a.start||0,
         done:a.done||0,
@@ -129,7 +133,9 @@ export function createSessionScanner(base,scanCacheFile){
     if((!r?.limit_id || r.limit_id==='codex') && (r?.primary||r?.secondary)){a.quota=r;a.stamp=t}
     const u=p.info?.total_token_usage
     if(u){
-      const count=counter(u.total_tokens) ?? 0
+      a.input=Math.max(a.input||0,counter(u.input_tokens)??0)
+      a.output=Math.max(a.output||0,counter(u.output_tokens)??0)
+      const count=counter(u.total_tokens ?? (a.input+a.output)) ?? 0
       if(count>a.total){const key=day(t);a.daily[key]=(a.daily[key]||0)+count-a.total}
       a.total=Math.max(count,a.total)
       const input=counter(u.input_tokens),cached=counter(u.cached_input_tokens)

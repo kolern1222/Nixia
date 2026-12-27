@@ -29,3 +29,26 @@ try{
   assert.equal(recovered.history.at(-1),15)
   assert.equal(createSessionScanner(base,cache)().active.delta,5)
 }finally{fs.rmSync(base,{recursive:true,force:true})}
+
+{
+  const {getDailyTokens}=await import('../scripts/telemetry.mjs')
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'nx-counter-'))
+  try{
+    const file=path.join(root,'sessions','usage.jsonl')
+    fs.mkdirSync(path.dirname(file))
+    const cache=path.join(root,'cache')
+    for(const [usage,total] of [
+      [{input_tokens:11,output_tokens:5},16],
+      [{output_tokens:'8'},19],
+      [{input_tokens:2,output_tokens:1},19],
+      [{input_tokens:20,total_tokens:31},31],
+      [{output_tokens:13},33]
+    ]){
+      const payload={type:'token_count',info:{total_token_usage:usage}}
+      fs.appendFileSync(file,JSON.stringify({type:'event_msg',payload})+'\n')
+      const daily=getDailyTokens({codexHome:root,persistCache:false})
+      assert.equal(daily.today.total,total)
+      assert.equal(createSessionScanner(root,cache)().history.at(-1),total)
+    }
+  }finally{fs.rmSync(root,{recursive:true,force:true})}
+}
