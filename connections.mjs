@@ -609,6 +609,8 @@ export async function gitVerifySummary(dir,baseRef='',vmRelaxed=false){
   }
 }
 
+const groupCleanup=new WeakMap()
+
 // A detached group cannot receive the host's SIGKILL. A separate, idle
 // reader sees EOF on host death. Normal completion explicitly disarms it.
 export function spawnManaged(executable,args,options){
@@ -635,7 +637,12 @@ export function spawnManaged(executable,args,options){
   }
   monitor.once('error',()=>{void terminateGroup(proc)})
   monitor.stdin?.on('error',()=>{})
-  proc.once('close',()=>monitor.stdin?.end('closed\n'))
+  // The leader can close while TERM-resistant helpers are still alive.
+  // Let close handlers start cleanup before disarming the watchdog.
+  proc.once('close',()=>setImmediate(async()=>{
+    await groupCleanup.get(proc)
+    monitor.stdin?.end('closed\n')
+  }))
   return proc
 }
 
@@ -662,7 +669,12 @@ export function stopOnParentExit(stop){
 // Only for children spawned with detached:true. The process group can outlive its leader.
 export async function terminateGroup(proc){
   if(!proc?.pid)return
-  const group=-proc.pid
+  if(!groupCleanup.has(proc))groupCleanup.set(proc,stopGroup(proc.pid))
+  return groupCleanup.get(proc)
+}
+
+async function stopGroup(pid){
+  const group=-pid
   const send=sig=>{
     try{process.kill(group,sig);return true}catch{return false}
   }
