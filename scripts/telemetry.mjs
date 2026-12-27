@@ -94,7 +94,7 @@ function walkJsonlFiles(dirPath, out = []) {
     } else if (ent.isFile() && ent.name.toLowerCase().endsWith('.jsonl')) {
       try {
         const st = fs.statSync(full);
-        out.push({ path: full, identity: String(st.dev) + ":" + st.ino, size: st.size, mtimeMs: Math.round(st.mtimeMs) });
+        out.push({ path: full, identity: String(st.dev) + ":" + st.ino, size: st.size, ctimeMs: st.ctimeMs, mtimeMs: Math.round(st.mtimeMs) });
       } catch {}
     }
   }
@@ -434,13 +434,13 @@ function aggregateDays(options, codexHome, files, recent) {
   for (const fi of files) {
     const cached = validCache[fi.path];
     let dailyMap;
-    if (cached && cached.identity === fi.identity && cached.size === fi.size && cached.mtimeMs === fi.mtimeMs && validDailyMap(cached.daily)) {
+    if (cached && cached.identity === fi.identity && cached.size === fi.size && cached.mtimeMs === fi.mtimeMs && cached.ctimeMs === fi.ctimeMs && validDailyMap(cached.daily)) {
       dailyMap = cached.daily;
       nextEntries[fi.path] = cached;
     } else {
       const parsed = recent?.get(fi) ?? parseRolloutFile(fi, nowMs);
       dailyMap = parsed.daily;
-      if (!parsed.readFailed) nextEntries[fi.path] = { identity: fi.identity, size: fi.size, mtimeMs: fi.mtimeMs, daily: dailyMap };
+      if (!parsed.readFailed) nextEntries[fi.path] = { identity: fi.identity, size: fi.size, mtimeMs: fi.mtimeMs, ctimeMs: fi.ctimeMs, daily: dailyMap };
       cacheDirty = true;
     }
 

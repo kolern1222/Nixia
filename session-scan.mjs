@@ -36,6 +36,7 @@ export function createSessionScanner(base,scanCacheFile){
           offset:entry.offset,
           size:entry.size,
           time:entry.time,
+          ctime:entry.ctime,
           total:entry.total,
           input:entry.input,
           output:entry.output,
@@ -85,6 +86,7 @@ export function createSessionScanner(base,scanCacheFile){
         offset:a.offset||0,
         size:a.size,
         time:a.time,
+        ctime:a.ctime,
         total:a.total||0,
         input:a.input||0,
         output:a.output||0,
@@ -150,8 +152,8 @@ export function createSessionScanner(base,scanCacheFile){
   function ingest(f){
     let a=states.get(f.path)
     if(a?.identity!==f.identity)a=undefined
-    if(a && a.size===f.size && a.time===f.mtimeMs)return a
-    if(!a||a.size>f.size||(a.size===f.size&&a.time!==f.mtimeMs)){
+    if(a && a.size===f.size && a.time===f.mtimeMs && a.ctime===f.ctimeMs)return a
+    if(!a || a.size>=f.size){
       a={identity:f.identity,offset:0,total:0,daily:{},start:0,done:0,delta:0,working:false}
     }else{
       // Keep counters and the committed byte offset together across failed reads.
@@ -193,6 +195,7 @@ export function createSessionScanner(base,scanCacheFile){
       a.offset=committedOffset
       a.size=f.size
       a.time=f.mtimeMs
+      a.ctime=f.ctimeMs
     }finally{if(fd!==undefined)fs.closeSync(fd)}
     states.set(f.path,a)
     cacheDirty=true

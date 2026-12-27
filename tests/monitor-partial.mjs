@@ -29,6 +29,14 @@ try{
   const stamp=Math.floor(Date.now()/1000)
   fs.utimesSync(recent,stamp,stamp)
   assert.equal(snap().history.at(-1),25)
+  const daily=()=>JSON.parse(execFileSync(process.execPath,['scripts/telemetry.mjs','daily','--codex-home',path.join(home,'.codex')],{env:{HOME:home}})).today.total
+  assert.equal(daily(),25)
+  // Same inode, byte count and restored modification timestamp.
+  fs.writeFileSync(recent,line(27,5))
+  fs.utimesSync(recent,stamp,stamp)
+  assert.equal(snap().history.at(-1),37)
+  assert.equal(daily(),37)
+  assert.equal(snap().ctx,5)
   const replacement=recent+'.new'
   fs.writeFileSync(replacement,line(65,8))
   fs.utimesSync(replacement,stamp,stamp)
