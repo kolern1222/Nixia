@@ -496,3 +496,6 @@ SQLite 触发器模拟撤销预留失败，原实现只清理退出进程的记�
 
 ## 166 · 统一停止已取消宿主任务的下游事件
 在 run 入口模拟取消后收到 ACP 消息，原回调仍发出 late；协作子任务取消时又将中断显示为失败阶段。事件出口复核现有信号，保留 AbortError、原有清理与未取消错误显示。tests/test-host.mjs 通过，断言两种路径取消后均无事件且子连接关闭。未验证 SwiftUI 最终呈现。
+
+## 167 · 保留取消后已确认的用量通知，纠正第 166 版回归
+第 166 版独立恢复的 tests/test-deepseek.mjs:184 失败，模拟 SSE 中断后本地 SQLite 已计 10，但客户端本应收到的 7 输入、3 输出被拦截。按 Coordinator+Runner.swift 停止中分支，仅放行独立 usage 字段，保持取消状态。复测 tests/test-deepseek.mjs、tests/test-host.mjs，取消用量、迟到正文与协作阶段回归通过。第 166 版仅供定位，不建议使用。未运行 SwiftUI 或远端计费。

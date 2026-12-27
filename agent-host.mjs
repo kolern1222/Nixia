@@ -146,7 +146,11 @@ function validateImages(rawImages,vmRelaxed=false){
 
 export async function run(input,publish,transport=connect,signal,internal=false,sharedClient=null,onActivity=null) {
   // Child transports and nested stages can still report while cancellation unwinds.
-  const emit=signal ? event=>{if(!signal.aborted)publish(event)} : publish
+  const emit=signal ? event=>{
+    if(!signal.aborted)publish(event)
+    // A cancelled request can still settle usage already reported by the provider.
+    else if(event.usage)publish({usage:event.usage})
+  } : publish
   const {kind,action,model='',effort='',text='',context,files,workspacePath='',allowWorkspaceRead=false,workspaceMode}=input
   const bypassQuota = input.bypassQuota === true
   const fullNative = input.fullNative === true
