@@ -6,7 +6,7 @@ import {Notice,validateWorkspace,buildChildEnv,terminateGroup,spawnManaged} from
 
 export const executable='/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh'
 const ledger=path.join(os.homedir(),'.dsh','.dshw-usage.json')
-export function usageDSH(file=ledger,now=new Date()){
+export function usageDSH(file=ledger,now=new Date(),onReadError){
   const result={installed:fs.existsSync(executable)}
   try {
     const info=fs.lstatSync(file)
@@ -18,7 +18,9 @@ export function usageDSH(file=ledger,now=new Date()){
     result.stamp=info.mtimeMs
     if(Number.isFinite(data.lastBalance))result.balance=data.lastBalance
     if(data.date===now.toLocaleDateString('sv-SE') && Number.isFinite(data.todayUsage) && data.todayUsage>=0)result.today=data.todayUsage
-  }catch{}
+  }catch(err){
+    if(err?.code && err.code!=='ENOENT')onReadError?.()
+  }
   return result
 }
 

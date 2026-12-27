@@ -65,20 +65,21 @@ function agy(){
 }
 
 let dsCacheKey='', dsCacheVal=null
-function cachedUsageToday(todayKey){
+function cachedUsageToday(todayKey,now){
   const key=`${todayKey}|${statSig(dsUsageDb)}|${statSig(dsUsageDb+'-wal')}|${statSig(dsUsageDb+'.incomplete')}`
   if(dsCacheVal && !dsCacheVal.error && key===dsCacheKey)return dsCacheVal
-  dsCacheVal=usageToday()
+  dsCacheVal=usageToday(new Date(now))
   dsCacheKey=key
   return dsCacheVal
 }
 
 let dshCacheKey='', dshCacheVal=null
-function cachedUsageDSH(todayKey){
+function cachedUsageDSH(todayKey,now){
   const key=`${todayKey}|${statSig(dshLedger)}|${statSig(dshExecutable)}`
   if(dshCacheVal && key===dshCacheKey)return dshCacheVal
-  dshCacheVal=usageDSH()
-  dshCacheKey=key
+  let failed=false
+  dshCacheVal=usageDSH(dshLedger,new Date(now),()=>{failed=true})
+  dshCacheKey=failed?'':key
   return dshCacheVal
 }
 
@@ -102,7 +103,7 @@ function snap(){
   const left=five.value,reset=five.reset,weekly=week.value,next=week.reset
   const sum=n=>formatTokens(history.slice(-n).reduce((x,y)=>x+y,0))
   publishQuota(accounts,preferences)
-  return {accounts,catalog:cachedCatalog(),dsh:cachedUsageDSH(todayKey),dsToday:cachedUsageToday(todayKey),left,weekly,reset,next,working,stamp:accounts.codex.stamp||0,at:now,ctx:active.ctx??-1,hit:active.hit??-1,
+  return {accounts,catalog:cachedCatalog(),dsh:cachedUsageDSH(todayKey,now),dsToday:cachedUsageToday(todayKey,now),left,weekly,reset,next,working,stamp:accounts.codex.stamp||0,at:now,ctx:active.ctx??-1,hit:active.hit??-1,
     idle:now-(active.time||0)>480000,done:active.done||0,aborted:!!active.aborted,delta:formatTokens(active.delta||0),
     today:sum(1),week:sum(7),month:sum(30),history,agy:agy(),ds:keyStatus()}
 }
