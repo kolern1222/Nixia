@@ -335,3 +335,5 @@ console.log('Pinned routes and no fallback on failure OK')
   }
   assert.equal(previewText('a🌃b',2),'a\n…（预览已截断）')
 }
+
+await import('./brain-verdict.mjs')

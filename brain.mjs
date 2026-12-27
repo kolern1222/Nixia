@@ -13,13 +13,6 @@ function extractJSONObject(raw, {allowMultiHoldOnly = false} = {}) {
     const direct = JSON.parse(stripped)
     if (direct && typeof direct === 'object' && !Array.isArray(direct)) return direct
   } catch {}
-  const fence = s.match(/\x60{3}(?:json)?\s*([\s\S]*?)\s*\x60{3}/i)
-  if (fence) {
-    try {
-      const fenced = JSON.parse(fence[1].trim())
-      if (fenced && typeof fenced === 'object' && !Array.isArray(fenced)) return fenced
-    } catch {}
-  }
   const found = []
   let depth = 0, start = -1, inString = false, escaped = false
   for (let i = 0; i < s.length; i++) {
@@ -30,7 +23,7 @@ function extractJSONObject(raw, {allowMultiHoldOnly = false} = {}) {
       if (ch === '"') inString = false
       continue
     }
-    if (ch === '"') { inString = true; continue }
+    if (ch === '"' && depth > 0) { inString = true; continue }
     if (ch === '{') {
       if (depth === 0) start = i
       depth++
@@ -383,12 +376,13 @@ export async function plan(input,emit,signal,design,ask=deepSeek,execute=null,co
         try{
           const vRaw=await consult('verify',s5Prompt,s5Material,true,hasWorkspaceRead)
           const vReport=extractJSONObject(vRaw)
-          if(!['pass','fail','uncertain'].includes(vReport?.verdict)||typeof vReport.summary!=='string'||!vReport.summary.trim()){
+          if(!['pass','fail','uncertain'].includes(vReport?.verdict)||typeof vReport.summary!=='string'||!vReport.summary.trim()||
+              !Array.isArray(vReport.issues)||vReport.issues.some(x=>typeof x!=='string'||!x.trim())){
             throw new Notice('验收输出格式不完整')
           }
           verifyVerdict=vReport.verdict
           verifySummary=vReport.summary.trim()
-          verifyIssues=Array.isArray(vReport.issues)?vReport.issues.map(x=>String(x||'').trim()).filter(Boolean).slice(0,8):[]
+          verifyIssues=vReport.issues.map(x=>x.trim()).slice(0,8)
           // 确定性防假通过护栏：声称 pass 却附带未解决问题时，强制降级为 fail。
           if(verifyVerdict==='pass' && verifyIssues.length>0){
             verifyVerdict='fail'
