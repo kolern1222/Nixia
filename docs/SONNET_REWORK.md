@@ -15,3 +15,9 @@
 - 文件：`Coordinator+Runner.swift`。原 `runningJobIds[stepId] ?? job.id` 与 `jobs.first ?? job` 双重回退改为：优先登记值，缺失时按 step 归属在 `job+jobs` 中解析所属任务；仍解析不到则写 Host 日志并以失败终结该步，不再以当前选中任务的工作区/会话配置静默续跑。正常登记路径（全部 `startStep` 调用点均先经 `lockStep`）行为不变。
 - `handoff()` 的同形回退未改：其唯一调用点紧跟 `lockStep` 且仅打开外部链接核对，不执行工作区代码，风险面不同，避免扩大改动。
 - 验证：portable 退出码 0。SwiftUI Linux 未编译，guard/三元表达式为结构可查改动，实机未验证。
+
+## v173 — F4：统计层静默点加日志（数值路径不变）
+
+- `Coordinator+Usage.swift`：辅助标题回包逐行解码改为 do/catch 计数，丢弃行数 >0 时写 Host 日志；解码成功但非 done 的行与原来一样忽略，未改用量数值。
+- `Quota.swift`：`Limits.read()` 在键存在但解码失败时记 `NSLog` 后仍回默认；`save()` 编码失败记 `NSLog`。二者成功路径与返回值完全不变。
+- 验证：portable 退出码 0。Linux 未编译 Swift，实机未验证；改动仅为错误分支日志。

@@ -7,10 +7,15 @@ struct Limits:Codable,Equatable {
     var dsTokens=0
     static let key="quota.preferences.v1"
     static func read()->Self {
-        guard let raw=defaults.data(forKey:key),let value=try? JSONDecoder().decode(Self.self,from:raw) else{return Self()}
-        return value
+        guard let raw=defaults.data(forKey:key) else{return Self()}
+        if let value=try? JSONDecoder().decode(Self.self,from:raw) {return value}
+        NSLog("Nixia: quota preferences unreadable, using defaults")
+        return Self()
     }
-    func save(){if let raw=try? JSONEncoder().encode(self){defaults.set(raw,forKey:Self.key)}}
+    func save(){
+        if let raw=try? JSONEncoder().encode(self){defaults.set(raw,forKey:Self.key)}
+        else{NSLog("Nixia: quota preferences save failed")}
+    }
 }
 
 struct Account {

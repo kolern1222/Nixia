@@ -291,12 +291,17 @@ extension Coordinator {
             let data=Self.readAuxiliaryResponse(p,input:input,output:out,request:req,timeout:12)
             var smartTitle=""
             var titleUsage:InputUsage?
+            var droppedTitleLines=0
             for line in data.split(separator:10) {
-                if let evt=try? JSONDecoder().decode(HostEvent.self,from:line),evt.done==true {
-                    if let t=evt.text,!t.isEmpty {smartTitle=t}
-                    if let u=evt.usage {titleUsage=u}
-                }
+                do{
+                    let evt=try JSONDecoder().decode(HostEvent.self,from:line)
+                    if evt.done==true {
+                        if let t=evt.text,!t.isEmpty {smartTitle=t}
+                        if let u=evt.usage {titleUsage=u}
+                    }
+                }catch{droppedTitleLines+=1}
             }
+            if droppedTitleLines>0 {Self.appendHostErrorLog("auxiliary title dropped lines=\(droppedTitleLines)")}
             let finalTitle=smartTitle.trimmingCharacters(in:.whitespacesAndNewlines)
             guard !finalTitle.isEmpty || titleUsage != nil else{return}
             DispatchQueue.main.async{[weak self] in
