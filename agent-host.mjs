@@ -282,7 +282,7 @@ export async function run(input,emit,transport=connect,signal,internal=false,sha
       })
     } : undefined
     const collectVerifySnapshot=(shouldExecute && input.verifyDelivery===true && authorizedDir)
-      ? ()=>gitVerifySummary(authorizedDir,input.preSnapshotRef||'',vmRelaxed)
+      ? ()=>gitVerifySummary(authorizedDir,input.preSnapshotRef||'',vmRelaxed,signal)
       : null
     try{
       const planResult=await plan({...input,dsTokens:effectiveDsTokens,codexFloor:effectiveCodexFloor,bypassQuota,fullNative,allowWorkspaceRead:canRead,workspaceMode:planWsMode,autoExecute:shouldExecute},emit,signal,async (prompt,route,onDelta)=>{

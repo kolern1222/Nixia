@@ -368,6 +368,7 @@ export async function plan(input,emit,signal,design,ask=deepSeek,execute=null,co
         checkpoint()
         const s5Start=Date.now()
         const gitSnapshot=typeof collectVerifySnapshot==='function'?await collectVerifySnapshot().catch(()=>''):''
+        checkpoint()
         const s5Prompt='你是独立验收员。严禁轻信执行者的自报结论，必须逐条对照独立验收标准与工程计划核查工作区实际改动与源码。仅输出单个 JSON 对象：{"verdict":"pass或fail或uncertain","summary":"逐条核验结论与证据，限300字","issues":["具体遗漏或缺陷列表，通过时为空数组"]}'+(hasWorkspaceRead?'。可按需只读查看文件以核实实现，严禁修改文件。':'。')
         const s5Material={
           原始需求:brief,

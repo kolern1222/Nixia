@@ -17,6 +17,11 @@ try{
     git('add','.')
     git('-c','user.name=Fixture','-c','user.email=test@localhost','commit','-qm','initial')
     assert.equal(await gitVerifySummary(cwd),'[工作区相对基线无文件改动]')
+    const cancel=new AbortController()
+    const pending=gitVerifySummary(cwd,'',false,cancel.signal)
+    cancel.abort()
+    await assert.rejects(pending,{name:'AbortError'})
+    await assert.rejects(gitVerifySummary(cwd,'',false,cancel.signal),{name:'AbortError'})
     for(const size of [40,64]){
       const missing=await gitVerifySummary(cwd,'f'.repeat(size))
       assert.match(missing,/摘要不完整/)

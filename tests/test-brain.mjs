@@ -222,6 +222,18 @@ console.log('Pinned routes and no fallback on failure OK')
   assert.equal(pass5.verifyVerdict,'pass')
   assert.ok(v5SawSnap&&v5AllowTools)
 
+  const abortSnapshot=new AbortController(),eventsAtAbort=[]
+  await assert.rejects(plan({...input,autoExecute:true,verifyDelivery:true},event=>{
+    if(abortSnapshot.signal.aborted)eventsAtAbort.push(event)
+  },abortSnapshot.signal,async()=>'方案',async msg=>{
+    if(msg.includes('三条可验证'))return {text:'{"criteria":"实现功能"}'}
+    return {text:'{"verdict":"ready","review":"ok","plan":"步骤 1"}'}
+  },async()=>({text:'已修改文件'}),async()=>{
+    abortSnapshot.abort()
+    throw abortSnapshot.signal.reason
+  }),{name:'AbortError'})
+  assert.deepEqual(eventsAtAbort,[])
+
   // Stage 5 fail
   const fail5=await plan({...input,autoExecute:true,verifyDelivery:true},()=>{},undefined,async()=>'方案',async(msg)=>{
     if(msg.includes('三条可验证'))return {text:JSON.stringify({criteria:'有测试'})}
