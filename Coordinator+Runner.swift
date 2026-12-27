@@ -67,7 +67,9 @@ extension Coordinator {
             do{let payload=try JSONEncoder().encode(request);try input.fileHandleForWriting.write(contentsOf:payload)}catch{}
             try? input.fileHandleForWriting.close()
             let file=out.fileHandleForReading
-            HostEventReader.read(file,process:p,limit:1500000){ event in
+            HostEventReader.read(file,process:p,limit:1500000,onDrop:{reason in
+                DispatchQueue.main.async{if self.scanTicket==id && !self.stoppingScan {self.banner="连接返回的数据无法解析（\(reason)），已记录日志。"}}
+            }){ event in
                 DispatchQueue.main.async{if self.scanTicket==id && !self.stoppingScan {self.receiveScan(event)}}
             }
             p.waitUntilExit()
@@ -238,7 +240,13 @@ extension Coordinator {
                     if let snap=scheduled.drain() {self.receiveStepBatch(stepId,snap)}
                 }
             }
-            HostEventReader.read(file,process:p,limit:2500000){ event in
+            HostEventReader.read(file,process:p,limit:2500000,onDrop:{reason in
+                DispatchQueue.main.async{
+                    guard self.runningTickets[stepId]==id else{return}
+                    Self.appendHostErrorLog("dropped host event reason=\(reason) step=\(stepId.uuidString)")
+                    if let jid=self.runningJobIds[stepId],self.job.id==jid {self.banner="本地连接返回的数据无法解析（\(reason)），已记录日志。"}
+                }
+            }){ event in
                 let isStreamOnly = event.usage==nil && event.error==nil && event.done != true && event.stage==nil && event.payloadPreview==nil && event.inputChars==nil && event.model==nil
                 if isStreamOnly {
                     let needTimer=batch.append(

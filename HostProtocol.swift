@@ -108,11 +108,13 @@ struct HostRequest:Encodable {
 
 // One instance per host invocation. Only the unfinished record crosses reads.
 enum HostEventReader {
-    static func read(_ file:FileHandle,process:Process,limit:Int,receive:(HostEvent)->Void){
+    static func read(_ file:FileHandle,process:Process,limit:Int,onDrop:((String)->Void)?=nil,receive:(HostEvent)->Void){
         let decoder=JSONDecoder()
         var pending=Data()
         func deliver(_ line:Data){
-            if !line.isEmpty,let event=try? decoder.decode(HostEvent.self,from:line) {receive(event)}
+            guard !line.isEmpty else{return}
+            if let event=try? decoder.decode(HostEvent.self,from:line) {receive(event)}
+            else {onDrop?("decode")}
         }
         ProcessOutput.pump(process,files:[file]){_,bytes in
             let chunk=Data(bytes)
@@ -130,6 +132,7 @@ enum HostEventReader {
             if start<chunk.endIndex {pending.append(chunk[start...])}
             if pending.count>limit {
                 pending.removeAll()
+                onDrop?("oversized")
                 if process.isRunning {process.terminate()}
                 return false
             }
