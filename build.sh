@@ -31,7 +31,27 @@ PY
 codesign --force --sign - "$stage/Nixia.app"
 codesign --verify --deep --strict "$stage/Nixia.app"
 mkdir -p dist
-if [ -e dist/Nixia.app ]; then mv dist/Nixia.app "dist/Nixia-previous-$(date +%s)-$$.app"; fi
-ditto "$stage/Nixia.app" dist/Nixia.app
-codesign --verify --deep --strict dist/Nixia.app
+incoming=$(mktemp -d dist/.nixia.XXXXXX)
+previous="dist/Nixia-previous-$(date +%s)-$$.app"
+restore_previous=0
+cleanup() {
+    if [ "$restore_previous" = 1 ] && [ -e "$previous" ] && [ ! -e dist/Nixia.app ]; then
+        mv "$previous" dist/Nixia.app
+    fi
+    rm -r "$stage" "$incoming"
+}
+trap cleanup EXIT
+ditto "$stage/Nixia.app" "$incoming/Nixia.app"
+codesign --verify --deep --strict "$incoming/Nixia.app"
+if [ -e dist/Nixia.app ]; then
+    restore_previous=1
+    mv dist/Nixia.app "$previous"
+fi
+mv "$incoming/Nixia.app" dist/Nixia.app
+codesign --verify --deep --strict dist/Nixia.app || {
+    status=$?
+    mv dist/Nixia.app "$incoming/Nixia.app"
+    exit "$status"
+}
+restore_previous=0
 echo "Built dist/Nixia.app"
