@@ -225,9 +225,10 @@ export async function run(input,publish,transport=connect,signal,internal=false,
     }
     const brainTools=createToolTracker(emit)
     // Tool IDs are local to a child session. Keep one chronological window for all stages.
-    const stageEvents=onDelta=>{
+    const stageEvents=(onDelta,onUsage)=>{
       const ids=new Map()
       return e=>{
+        if(e.usage)onUsage?.(e.usage)
         if(e.delta && onDelta)onDelta(e.delta)
         if(e.fileRead)emit({fileRead:e.fileRead})
         if(!e.toolEvent)return
@@ -237,7 +238,7 @@ export async function run(input,publish,transport=connect,signal,internal=false,
         if(ids.size>brainTools.traces.length)ids.delete(ids.keys().next().value)
       }
     }
-    const execRunner=shouldExecute ? async (prompt,route,onDelta)=>{
+    const execRunner=shouldExecute ? async (prompt,route,onDelta,onUsage)=>{
       await releaseStageAcp()
       const execKind=route?.lead==='neon'?'acp':'codex'
       const execModel=execKind==='acp'?'gemini-4-neon':''
@@ -246,7 +247,7 @@ export async function run(input,publish,transport=connect,signal,internal=false,
       const execEffort=allowedEfforts.includes(reqEffort)?reqEffort:(execKind==='acp'?'high':'medium')
       return await run(
         {kind:execKind,action:'run',model:execModel,effort:execEffort,text:prompt,images:validImages.length?validImages:undefined,workspacePath:authorizedDir||'',workspaceMode:'turbo',fullNative,vmRelaxed,codexFloor:effectiveCodexFloor,bypassQuota},
-        stageEvents(onDelta),
+        stageEvents(onDelta,onUsage),
         transport,signal,true,null,onActivity
       )
     } : null
@@ -301,14 +302,14 @@ export async function run(input,publish,transport=connect,signal,internal=false,
       ? ()=>gitVerifySummary(authorizedDir,input.preSnapshotRef||'',vmRelaxed,signal)
       : null
     try{
-      const planResult=await plan({...input,dsTokens:effectiveDsTokens,codexFloor:effectiveCodexFloor,bypassQuota,fullNative,allowWorkspaceRead:canRead,workspaceMode:planWsMode,autoExecute:shouldExecute},emit,signal,async (prompt,route,onDelta)=>{
+      const planResult=await plan({...input,dsTokens:effectiveDsTokens,codexFloor:effectiveCodexFloor,bypassQuota,fullNative,allowWorkspaceRead:canRead,workspaceMode:planWsMode,autoExecute:shouldExecute},emit,signal,async (prompt,route,onDelta,onUsage)=>{
         if(transport===connect && (!stageAcp || stageAcp.isClosed?.())){
           stageAcp=connect('acp',()=>{},{workspacePath:authorizedDir||'',workspaceMode:planWsMode,fullNative,vmRelaxed,onActivity,signal})
         }
         const passImages=route?.stage==='design' && validImages.length ? validImages : undefined
         const result=await run(
           {kind:'acp',action:'run',model:route.model,effort:route.effort,text:prompt,images:passImages,workspacePath:authorizedDir||'',workspaceMode:planWsMode,fullNative,vmRelaxed},
-          stageEvents(onDelta),
+          stageEvents(onDelta,onUsage),
           transport,signal,true,stageAcp,onActivity
         )
         return result.usage ? {text:result.text,usage:result.usage} : result.text
@@ -557,6 +558,7 @@ export async function run(input,publish,transport=connect,signal,internal=false,
           ...(Number.isSafeInteger(u.reasoningOutputTokens)&&u.reasoningOutputTokens>=0?{reasoning:u.reasoningOutputTokens}:{}),
           ...(Number.isSafeInteger(win)&&win>0?{contextWindow:win}:{})
         }
+        if(internal)emit({usage})
       }
     }
     if(method==='item/agentMessage/delta')append(p.delta)
@@ -698,8 +700,6 @@ export async function run(input,publish,transport=connect,signal,internal=false,
         }catch{}
       }
       const result=await Promise.race([client.rpc('session/prompt',{sessionId,prompt:acpPrompt},360000,true),ended])
-      signal?.throwIfAborted()
-      check(result?.stopReason==='end_turn',deniedPermission ? `${deniedPermission}（AGY 已中止本轮，请切换 Turbo 或调整请求）` : 'AGY 未正常完成，请核对后再试。')
       const au=result?.usage||result?._meta?.usage||result?._meta?.turnUsage
       if(au&&typeof au==='object'){
         const inTok=Number.isSafeInteger(au.inputTokens)?au.inputTokens:Number.isSafeInteger(au.input)?au.input:Number.isSafeInteger(au.promptTokens)?au.promptTokens:null
@@ -714,6 +714,9 @@ export async function run(input,publish,transport=connect,signal,internal=false,
           }
         }
       }
+      if(internal && usage)emit({usage})
+      signal?.throwIfAborted()
+      check(result?.stopReason==='end_turn',deniedPermission ? `${deniedPermission}（AGY 已中止本轮，请切换 Turbo 或调整请求）` : 'AGY 未正常完成，请核对后再试。')
     }else{
       const rateLimitTask=(catalog||bypassQuota)?null:client.rpc('account/rateLimits/read',{},12000).then(v=>({ok:true,v}),e=>({ok:false,e}))
       const items=[...info.data]

@@ -785,3 +785,39 @@ do {
         }
     }
 }
+
+// Brain usage is cumulative within an invocation and merged with a paused
+// invocation's frozen usage exactly once, including failure and cancellation.
+do {
+    let deskC=Coordinator(folder:directory.appendingPathComponent("brain-cumulative-usage"))
+    deskC.returned={_,_ in}
+    m.limits=Limits()
+    m.pending=false
+    for name in ["done","error","stop","resume-done","resume-error","resume-stop","resume-no-final-usage"] {
+        deskC.newDraft(text:"C_FIXTURE_"+name,via:.brain)
+        deskC.submit(bypassQuota:true)
+        let resumed=name.hasPrefix("resume-")
+        if resumed {
+            waitForTask{!deskC.anyBusy}
+            let paused=deskC.job.steps.last!
+            assert(paused.status == .paused && paused.usage?.input==100 && paused.usage?.output==40)
+            deskC.resumeBrainStep(paused.id,bypassQuota:true,preparation:.ready(nil))
+        }
+        if name.hasSuffix("stop") {
+            let intermediate=resumed ? 120:20
+            waitForTask{deskC.job.steps.last?.usage?.input==intermediate}
+            deskC.stop()
+        }
+        waitForTask{!deskC.anyBusy}
+        let final=deskC.job.steps.last!
+        let expectedInput=resumed ? 150:50
+        let expectedOutput=resumed ? 45:5
+        let expectedStatus:Outcome=name.hasSuffix("error") ? .failed : (name.hasSuffix("stop") ? .stopped : .received)
+        assert(final.status==expectedStatus)
+        assert(final.usage?.input==expectedInput && final.usage?.output==expectedOutput)
+        assert(final.usage?.deepseekInput==expectedInput && final.usage?.deepseekOutput==expectedOutput)
+        let restored=try deskC.store!.readJob(deskC.job.id)
+        assert(restored?.steps.last?.usage==final.usage && restored?.steps.last?.status==expectedStatus)
+        assert(deskC.preResumeUsage.isEmpty)
+    }
+}

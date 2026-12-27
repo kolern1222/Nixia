@@ -44,6 +44,31 @@ if(input.text==="单元测试延迟停止")process.on("SIGTERM",()=>setTimeout((
   process.stdout.end(()=>process.exit(130))
 },300))
 if(input.text==="冻结记忆测试" && !input.context?.[0]?.text.includes("新版目标")) throw Error("missing snapshot")
+if(input.kind==='brain' && input.text.startsWith('C_FIXTURE_')){
+  const name=input.text.slice('C_FIXTURE_'.length)
+  const usage=(i,o)=>({input:i,cached:0,output:o,deepseekInput:i,deepseekCached:0,deepseekOutput:o})
+  const send=e=>console.log(JSON.stringify(e))
+  if(name.startsWith('resume-')&&!input.resume){
+    send({usage:usage(100,40)})
+    send({done:true,paused:true,pausedAfterStage:1,stageCriteria:'criterion',text:'paused',usage:usage(100,40)})
+    process.exit(0)
+  }
+  if(name.endsWith('stop')){
+    process.on('SIGTERM',()=>{
+      send({usage:usage(50,5)})
+      send({done:true,text:'late completion',usage:usage(50,5)})
+      process.stdout.end(()=>process.exit(130))
+    })
+  }
+  send({usage:usage(20,2)})
+  if(name.endsWith('stop'))await new Promise(resolve=>setTimeout(resolve,5000))
+  send({usage:usage(50,5)})
+  if(name.endsWith('error'))send({error:'fixture interrupted'})
+  else if(name.endsWith('no-final-usage'))send({done:true,text:'ok'})
+  else send({done:true,text:'ok',usage:usage(50,5)})
+  process.stdout.end(()=>process.exit(name.endsWith('error')?1:0))
+  await new Promise(()=>{})
+}
 if(input.kind==="brain"){
   const criteria=input.resume?.criteria||'1. 兼容旧库 2. 不自动重发 3. 权限 0600'
   const proposal=input.resume?.proposal||'保留原来的队列入口，增加三栏时间轴与局部私聊分支。'

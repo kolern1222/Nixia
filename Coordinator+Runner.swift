@@ -282,12 +282,13 @@ extension Coordinator {
                         if let pending=previous.drain() {self.receiveStepBatch(stepId,pending)}
                         if !self.stoppingSteps.contains(stepId) {
                             self.receiveStep(stepId,event,observed)
-                        } else if self.runningRunners[stepId] == .deepseek,let usage=event.usage,
-                                  let jobId=self.runningJobIds[stepId] {
+                        } else if let runner=self.runningRunners[stepId],
+                                  runner == .deepseek || runner == .brain,
+                                  let usage=event.usage,let jobId=self.runningJobIds[stepId] {
                             // Preserve billing information without promoting a cancelled step to success.
                             self.mutateJob(jobId){target in
                                 guard let i=target.steps.firstIndex(where:{$0.id==stepId && $0.status == .running}) else{return}
-                                target.steps[i].usage=usage
+                                target.steps[i].usage=self.progressUsage(stepId,runner:runner,usage:usage)
                             }
                         }
                     }
@@ -483,10 +484,24 @@ extension Coordinator {
         if metaChanged || textDirty {checkpointIfDue(jobId)}
     }
 
+    // Progress and final host usage are cumulative for this invocation.
+    // Keep the frozen prior invocation as the base on every progress update.
+    private func progressUsage(_ stepId:UUID,runner:Runner,usage:InputUsage)->InputUsage {
+        runner == .brain ? Self.mergeDetailedUsage(preResumeUsage[stepId],usage) : usage
+    }
+
     private func receiveStep(_ stepId:UUID,_ event:HostEvent,_ dropped:HostDropSummary){
         func finish(_ status:Outcome,_ message:String) {completeStep(stepId,status:status,message:dropped.annotate(message))}
-        if let error=event.error{finish(.failed,error);return}
         guard let jobId=runningJobIds[stepId] else{return}
+        if let error=event.error {
+            if runningRunners[stepId] == .brain,let usage=event.usage {
+                mutateJob(jobId){target in
+                    guard let i=target.steps.firstIndex(where:{$0.id==stepId}) else{return}
+                    target.steps[i].usage=progressUsage(stepId,runner:.brain,usage:usage)
+                }
+            }
+            finish(.failed,error);return
+        }
         var updatedStep:RelayStep?
         var nextPhase=event.phase
         let updatedJob=mutateJob(jobId){target in
@@ -530,13 +545,13 @@ extension Coordinator {
                 }()
                 buf.text+=delta
             }
-            if event.done != true,updated.plan.runner == .deepseek,let usage=event.usage {
-                updated.usage=usage
+            if event.done != true,(updated.plan.runner == .deepseek || updated.plan.runner == .brain),let usage=event.usage {
+                updated.usage=progressUsage(stepId,runner:updated.plan.runner,usage:usage)
             }
             if event.done==true {
                 syncLiveBuffer(stepId,into:&updated)
                 if let priorUsage=preResumeUsage.removeValue(forKey:stepId) {
-                    updated.usage=event.usage.map{Self.mergeDetailedUsage(priorUsage,$0)} ?? priorUsage
+                    updated.usage=event.usage.map{Self.mergeDetailedUsage(priorUsage,$0)} ?? updated.usage ?? priorUsage
                 } else {
                     updated.usage=event.usage ?? updated.usage
                 }
