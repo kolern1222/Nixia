@@ -33,28 +33,35 @@ if (provider === 'deepseek') {
 
 async function runCodex() {
   const {spawnManaged,terminateGroup,stopOnParentExit}=await import('./connections.mjs')
-const dir=fs.mkdtempSync(path.join(os.tmpdir(),'nixia-')),out=path.join(dir,'answer')
-const args=['exec','--ignore-user-config','--ephemeral','--no-subagents','--sandbox','read-only','--skip-git-repo-check','-c','approval_policy="never"','-c','web_search="disabled"','-c','model_reasoning_effort="low"','--output-last-message',out]
-for(const feature of ['shell_tool','unified_exec','apps','plugins','multi_agent_v2'])args.push('--disable',feature)
-const exe='/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex'
-const p=spawnManaged(exe,[...args,'-'],{cwd:dir,env:{HOME:os.homedir(),PATH:'/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin',LANG:'en_US.UTF-8',TMPDIR:os.tmpdir()},stdio:['pipe','ignore','ignore']})
-p.stdin.on('error',()=>{})
-p.stdin.end('你是妮夏的单次问答助手。不要调用工具，不操作文件。仅回答本次提问，优先简洁中文。\n'+q)
-let stopping
-function stop(){stopping??=terminateGroup(p)}
-process.once('SIGTERM',stop)
-process.once('SIGINT',stop)
-stopOnParentExit(stop)
-const timer=setTimeout(stop,95000)
-p.once('error',()=>{process.exitCode=1})
-p.once('close',async code=>{
-  clearTimeout(timer)
-  const cancelled=!!stopping
-  await (stopping??=terminateGroup(p))
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'nixia-')),out=path.join(dir,'answer')
+  const args=['exec','--ignore-user-config','--ephemeral','--no-subagents','--sandbox','read-only','--skip-git-repo-check','-c','approval_policy="never"','-c','web_search="disabled"','-c','model_reasoning_effort="low"','--output-last-message',out]
+  for(const feature of ['shell_tool','unified_exec','apps','plugins','multi_agent_v2'])args.push('--disable',feature)
+  const exe='/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex'
+  let p
   try{
-    if(code===0 && !cancelled)process.stdout.write(fs.readFileSync(out,'utf8'))
-    else process.exitCode=1
-  }catch{process.exitCode=1}
-  finally{fs.rmSync(dir,{recursive:true,force:true})}
-})
+    p=spawnManaged(exe,[...args,'-'],{cwd:dir,env:{HOME:os.homedir(),PATH:'/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin',LANG:'en_US.UTF-8',TMPDIR:os.tmpdir()},stdio:['pipe','ignore','ignore']})
+  }catch{
+    fs.rmSync(dir,{recursive:true,force:true})
+    process.exitCode=1
+    return
+  }
+  p.stdin.on('error',()=>{})
+  p.stdin.end('你是妮夏的单次问答助手。不要调用工具，不操作文件。仅回答本次提问，优先简洁中文。\n'+q)
+  let stopping
+  function stop(){stopping??=terminateGroup(p)}
+  process.once('SIGTERM',stop)
+  process.once('SIGINT',stop)
+  stopOnParentExit(stop)
+  const timer=setTimeout(stop,95000)
+  p.once('error',()=>{process.exitCode=1})
+  p.once('close',async code=>{
+    clearTimeout(timer)
+    const cancelled=!!stopping
+    await (stopping??=terminateGroup(p))
+    try{
+      if(code===0 && !cancelled)process.stdout.write(fs.readFileSync(out,'utf8'))
+      else process.exitCode=1
+    }catch{process.exitCode=1}
+    finally{fs.rmSync(dir,{recursive:true,force:true})}
+  })
 }

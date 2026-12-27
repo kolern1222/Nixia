@@ -6,8 +6,8 @@ import {readFileSync} from 'node:fs'
 // Deterministically deliver the last bytes after the child exit notification.
 const source=readFileSync('connections.mjs','utf8')
   .replace('const exe=isACP?agy:cdx','const exe=process.execPath')
-  .replace(/const proc=spawnManaged\(exe,args,.*$/m,'const proc=options.fixture')
-assert(source.includes('const proc=options.fixture'))
+  .replace(/proc=spawnManaged\(exe,args,.*$/m,'proc=options.fixture')
+assert(source.includes('proc=options.fixture'))
 const {connect}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'))
 for(const reply of [true,false]){
   const fixture=Object.assign(new EventEmitter(),{

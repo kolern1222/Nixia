@@ -610,7 +610,11 @@ export async function gitVerifySummary(dir,baseRef='',vmRelaxed=false){
 // reader sees EOF on host death. Normal completion explicitly disarms it.
 export function spawnManaged(executable,args,options){
   const proc=spawn(executable,args,{...options,detached:true})
-  if(!proc.pid)return proc
+  if(!proc.pid){
+    // A failed spawn reports its error on nextTick and may have no pipes.
+    proc.once('error',()=>{})
+    throw new Notice('无法启动本机程序，请检查安装和系统资源。')
+  }
   const script=`
     if IFS= read -r done && [ "$done" = closed ]; then exit 0; fi
     kill -TERM "-$1" 2>/dev/null || exit 0
@@ -829,7 +833,13 @@ export function connect(kind, onEvent=()=>{}, options={}) {
   const args=isACP
     ? ['acp','--stdio',...(fullNative?[]:['--include-default-customizations=false']),'--disable-telemetry',...(isTurbo?['--dangerously-skip-permissions']:['--sandbox']),...(addDir?['--add-dir',addDir]:[])]
     : ['app-server','--listen','stdio://',...(fullNative?[]:['-c','web_search="disabled"']),'-c','approval_policy="never"','-c',`sandbox_mode="${codexSandbox}"`,...(fullNative?[]:['-c','mcp_servers={}']),...disabledCodexFeatures.flatMap(f=>['--disable',f])]
-  const proc=spawnManaged(exe,args,{cwd,detached:true,env:buildChildEnv(),stdio:['pipe','pipe','pipe']})
+  let proc
+  try{
+    proc=spawnManaged(exe,args,{cwd,detached:true,env:buildChildEnv(),stdio:['pipe','pipe','pipe']})
+  }catch(error){
+    if(isTemp)fs.rmSync(cwd,{recursive:true,force:true})
+    throw error
+  }
   const calls=new Map()
   let serial=0,closed=false,stderrTail=''
   proc.stderr?.setEncoding('utf8')

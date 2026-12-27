@@ -14,7 +14,8 @@ for(const signal of ['SIGTERM','SIGKILL',null]){
   try{
     fs.copyFileSync('text.mjs',path.join(home,'text.mjs'))
     fs.copyFileSync('connections.mjs',path.join(home,'connections.mjs'))
-    fs.writeFileSync(script,fs.readFileSync('ask.mjs','utf8').replace(/^const exe=.*$/m,'const exe='+JSON.stringify(agent)))
+    fs.writeFileSync(script,fs.readFileSync('ask.mjs','utf8').replace(/^[ \t]*const exe=.*$/m,'const exe='+JSON.stringify(agent)))
+    assert(fs.readFileSync(script,"utf8").includes("const exe="+JSON.stringify(agent)))
     fs.writeFileSync(agent,'#!'+process.execPath+'\n'+(signal?`
       require('node:child_process').spawn(process.execPath,['-e',
         "process.on('SIGTERM',()=>{});require('node:fs').writeFileSync('pid',String(process.pid));setInterval(()=>{},1000)"
