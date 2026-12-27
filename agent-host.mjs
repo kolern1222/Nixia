@@ -207,6 +207,20 @@ export async function run(input,emit,transport=connect,signal,internal=false,sha
       stageAcp=null
       try{await c.close()}catch{}
     }
+    const brainTools=createToolTracker(emit)
+    // Tool IDs are local to a child session. Keep one chronological window for all stages.
+    const stageEvents=onDelta=>{
+      const ids=new Map()
+      return e=>{
+        if(e.delta && onDelta)onDelta(e.delta)
+        if(e.fileRead)emit({fileRead:e.fileRead})
+        if(!e.toolEvent)return
+        const key=e.toolEvent.id
+        const trace=brainTools.record({...e.toolEvent,id:ids.get(key)})
+        ids.set(key,trace.id)
+        if(ids.size>brainTools.traces.length)ids.delete(ids.keys().next().value)
+      }
+    }
     const execRunner=shouldExecute ? async (prompt,route,onDelta)=>{
       await releaseStageAcp()
       const execKind=route?.lead==='neon'?'acp':'codex'
@@ -216,16 +230,11 @@ export async function run(input,emit,transport=connect,signal,internal=false,sha
       const execEffort=allowedEfforts.includes(reqEffort)?reqEffort:(execKind==='acp'?'high':'medium')
       return await run(
         {kind:execKind,action:'run',model:execModel,effort:execEffort,text:prompt,images:validImages.length?validImages:undefined,workspacePath:authorizedDir||'',workspaceMode:'turbo',fullNative,vmRelaxed,codexFloor:effectiveCodexFloor,bypassQuota},
-        e=>{
-          if(e.delta && onDelta)onDelta(e.delta)
-          if(e.fileRead)emit({fileRead:e.fileRead})
-          if(e.toolEvent)emit({toolEvent:e.toolEvent})
-        },
+        stageEvents(onDelta),
         transport,signal,true,null,onActivity
       )
     } : null
     let brainToolSeq=0
-    const brainTools=createToolTracker(emit)
     const brainAsk=canRead ? async (prompt,effortArg,historyArg,recArg,laneArg,limitArg,modelArg,_unused,opts={})=>{
       if(!opts?.allowTools){
         return await deepSeek(prompt,effortArg,historyArg,recArg,laneArg,limitArg,modelArg,_unused,{...opts,onActivity:()=>onActivity?.()})
@@ -283,20 +292,12 @@ export async function run(input,emit,transport=connect,signal,internal=false,sha
         const passImages=route?.stage==='design' && validImages.length ? validImages : undefined
         const result=await run(
           {kind:'acp',action:'run',model:route.model,effort:route.effort,text:prompt,images:passImages,workspacePath:authorizedDir||'',workspaceMode:planWsMode,fullNative,vmRelaxed},
-          e=>{
-            if(e.delta && onDelta)onDelta(e.delta)
-            if(e.fileRead)emit({fileRead:e.fileRead})
-            if(e.toolEvent)emit({toolEvent:e.toolEvent})
-          },
+          stageEvents(onDelta),
           transport,signal,true,stageAcp,onActivity
         )
         return result.usage ? {text:result.text,usage:result.usage} : result.text
       },brainAsk,execRunner,collectVerifySnapshot)
-      if(brainTools.traces.length){
-        const merged=[...brainTools.traces,...(planResult.toolTraces||[])]
-        return {...planResult,toolTraces:merged.slice(-160)}
-      }
-      return planResult
+      return brainTools.traces.length ? {...planResult,toolTraces:brainTools.traces} : planResult
     }finally{
       await releaseStageAcp()
     }

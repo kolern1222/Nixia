@@ -445,6 +445,10 @@ console.log('Native session IDs, stale history, cached token counts, scope misma
           const c=fake().transport('acp',emit)
           return {...c,cwd:process.cwd(),workspaceReal:process.cwd(),workspaceMode:'readonly',rpc:async(m,p)=>{
             if(m==='session/prompt'){
+              for(const update of [
+                {sessionUpdate:'tool_call',toolCallId:'reused',title:'阶段'+replies.length},
+                {sessionUpdate:'tool_call_update',toolCallId:'reused',status:'completed'}
+              ])emit({method:'session/update',params:{sessionId:'native',update}})
               emit({method:'session/update',params:{sessionId:'native',update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:replies.shift()}}}})
               return {stopReason:'end_turn'}
             }
@@ -460,6 +464,7 @@ console.log('Native session IDs, stale history, cached token counts, scope misma
             const params={threadId:'s4',turn:{id:'ts4',status:'completed'}}
             emit({method:'turn/started',params})
             emit({method:'item/completed',params:{...params,item:{type:'agentMessage',phase:'final_answer',text:'阶段4已完成',id:'m4'}}})
+            emit({method:'item/completed',params:{...params,item:{type:'commandExecution',id:'reused',command:'echo ok',exitCode:0}}})
             emit({method:'turn/completed',params})
             return {turn:{id:'ts4'}}
           }
@@ -474,8 +479,12 @@ console.log('Native session IDs, stale history, cached token counts, scope misma
     assert.match(b4BlockedOut.stages.find(s=>s.id==='execute')?.error||'',/剩余额度不超过/)
     assert.ok(b4Blocked.seenRate.length===1)
     const b4Bypass=brainStage4(95,false)
-    const b4Out=await run({kind:'brain',action:'run',text:'执行测试',reviewer:'helium',model:'neon',lead:'astra',autoExecute:true,workspacePath:process.cwd(),workspaceMode:'turbo',codexFloor:'20',bypassQuota:true},()=>{},b4Bypass.t)
+    const liveTools=[]
+    const b4Out=await run({kind:'brain',action:'run',text:'执行测试',reviewer:'helium',model:'neon',lead:'astra',autoExecute:true,workspacePath:process.cwd(),workspaceMode:'turbo',codexFloor:'20',bypassQuota:true},e=>{if(e.toolEvent)liveTools.push(e.toolEvent)},b4Bypass.t)
     assert.equal(b4Out.executed,true)
+    assert.deepEqual(b4Out.toolTraces.map(t=>t.title),['阶段3','阶段2','阶段1','执行命令'])
+    assert.equal(new Set(liveTools.map(t=>t.id)).size,4)
+    assert.deepEqual([...new Map(liveTools.map(t=>[t.id,t])).values()],b4Out.toolTraces)
     assert.ok(b4Bypass.seenRate.length===0)
     console.log('v463 bypassQuota override (Codex 85%/100% & Brain Stage 4) OK')
 

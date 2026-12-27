@@ -463,3 +463,6 @@ SQLite 触发器模拟撤销预留失败，原实现只清理退出进程的记�
 
 ## 155 · 保留宿主工具摘要和上下文截断处的完整 Unicode 字符
 通过 run 注入 79 个 ASCII 字符加表情的命令，原 fileRead 留下孤立高代理项 U+D83C。统一复用 textPrefix，覆盖工具、标题、附件与上下文文本，保持原 UTF-16 预算和列表数量。node tests/test-host.mjs 验证实时和最终 filesRead 一致、刚好放下的表情保留。Linux 未验证 Swift 客户端解码。
+
+## 156 · 按会话区分协作工具调用并按实际顺序汇总
+使用 run 离线模拟三个 ACP 会话和 Codex 执行均复用同一 ID，原结果仅保留执行阶段，实时更新亦冲突。子会话通过局部 ID 映射归入同一个现有滚动窗口，复用状态更新且只保留窗口内映射；不改上游协议或调用。node tests/test-host.mjs 断言四条有序记录、阶段内更新去重且实时汇总与最终结果一致，node tests/trace-window.mjs 验证窗口边界。未用真实模型或 macOS 界面。
