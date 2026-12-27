@@ -28,3 +28,24 @@ with tempfile.TemporaryDirectory() as tmp:
     assert Path(tmp, 'ready').exists()
     assert not Path(tmp, 'escaped').exists(), 'build continued after memory guard'
     print('Build supervisor stops TERM-resistant fixture')
+
+    # A caller cancelling serial.py must also stop its separate build session.
+    import time
+    (folder / 'serial.py').write_text(source[:start] + 'def pressure(): return 90\n' + source[end:])
+    (folder / 'check.sh').write_text("trap '' TERM\ntouch started\nsleep 3\ntouch escaped\n")
+    runner = subprocess.Popen([sys.executable, '-B', str(folder / 'serial.py')],
+                              text=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+    try:
+        deadline=time.monotonic()+4
+        while not Path(tmp,'started').exists() and time.monotonic()<deadline:
+            time.sleep(.02)
+        assert Path(tmp,'started').exists()
+        runner.terminate()
+        output=runner.communicate(timeout=8)
+        assert runner.returncode!=0,output
+        assert not Path(tmp,'escaped').exists(),'build survived supervisor cancellation'
+    finally:
+        if runner.poll() is None:
+            runner.kill()
+            runner.wait()
+    print('External build cancellation stops the independent session')
