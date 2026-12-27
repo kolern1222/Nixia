@@ -10,6 +10,12 @@
 
 [快速开始](#快速开始) · [已知问题](KNOWN_ISSUES.md) · [版本说明](RELEASE_NOTES.md) · [配置与数据](docs/SETUP.md) · [开发说明](docs/DEVELOPMENT.md) · [审查报告](docs/RELEASE_AUDIT.md)
 
+## 主要适用环境
+
+Nixia 的首要设计与优化场景是 **iPadOS 上通过 Henge 运行的 macOS 虚拟机**（ARM64、macOS 15+ 客体系统），并非 iPadOS 原生应用。项目面向个人、轻量化、可恢复的虚拟机工作区，强调低资源占用和由使用者决定模型、工具及权限范围；不以多用户生产环境或强制沙箱作为设计目标。符合要求的原生 Mac 也可尝试运行，但不是主要优化场景。
+
+虚拟机隔离程度取决于宿主与虚拟机配置。共享目录、网络、模型服务和凭据仍需妥善管理；高权限模式应仅用于可信、可恢复的测试工作区。本项目仍处于预览阶段，长期 Henge 耐久性尚未全面验证。
+
 ## 关于 AI 生成代码与项目成熟度
 
 本项目的构想、设计思路与开发方向由人类提出，代码主要由 AI 生成。除内存优化与极少部分架构调整外，人类的参与以提出思路、提供导向和反馈为主。
@@ -35,8 +41,8 @@ Nixia 目前仍处于预览阶段。不能保证代码或项目行为完全可�
 
 ## 快速开始
 
-1. 准备 Apple Silicon Mac、macOS 15 或更新版本，以及 Node.js 24 或 26。应用会从 **/opt/homebrew/bin/node** 或 **/usr/local/bin/node** 启动 Node。仅在终端中可用的版本管理器路径可能无法被识别。
-2. 从 Releases 下载 **Nixia-v0.4.9.9-macOS-arm64.zip**，解压并将 **Nixia.app** 放到应用程序目录。已有同名应用时先保留原件。此预览包仅有本地临时签名，未经 Apple 公证。若系统拦截，建议检查源码并按下文自行构建。
+1. 准备 Henge 中的 ARM64 macOS 15+ 虚拟机（或兼容的 Apple Silicon Mac），以及 Node.js 24 或 26。应用会从 **/opt/homebrew/bin/node** 或 **/usr/local/bin/node** 启动 Node。仅在终端中可用的版本管理器路径可能无法被识别。
+2. 从 [最新预览版 Releases](https://github.com/kolern1222/Nixia/releases/tag/v0.4.9.9-bba8a7e) 下载 **Nixia-v0.4.9.9-bba8a7e-macOS-arm64.zip**，解压并将 **Nixia.app** 放到应用程序目录。已有同名应用时先保留原件。此预览包仅有本地临时签名，未经 Apple 公证。若系统拦截，建议检查源码并按下文自行构建。
 3. 打开妮夏，先选择一条已配置的模型链路，以关闭工程访问或只读模式发送一条短消息。仅浏览界面不需要提供 DeepSeek 密钥。实际请求需要对应的服务和额度。
 
 ### 可选服务
