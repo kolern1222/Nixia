@@ -32,7 +32,17 @@ try:
         time.sleep(1)
 finally:
     if process.poll() is None:
-        os.killpg(process.pid,signal.SIGTERM)
+        # The compiler driver may exit before the workers in its session.
+        try:
+            os.killpg(process.pid,signal.SIGTERM)
+            deadline=time.monotonic()+1.5
+            while time.monotonic()<deadline:
+                process.poll()
+                os.killpg(process.pid,0)
+                time.sleep(0.05)
+            os.killpg(process.pid,signal.SIGKILL)
+        except ProcessLookupError:
+            pass
         process.wait()
     print('Observed process tree peak RSS:',peak,'MiB')
 if process.returncode==0 and '--release' in sys.argv:os.replace('DragonPet.next','DragonPet')
