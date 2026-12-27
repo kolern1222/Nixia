@@ -398,7 +398,7 @@ do {
     try! process.run()
     let part=ProcessOutput.drain(process,streams:[(pipe.fileHandleForReading,3)],stopOnOverflow:true)[0]
     process.waitUntilExit()
-    assert(part.data==Data("123".utf8) && part.truncated \part.truncated)\part.truncated) part.overflowed)
+    assert(part.data==Data("123".utf8) && part.truncated && part.overflowed)
 }
 
 do {
