@@ -465,7 +465,6 @@ export async function run(input,publish,transport=connect,signal,internal=false,
   let codexIdleReset=null,startingEvents=null
   function event({method,params:p}){
     onActivity?.()
-    codexIdleReset?.()
     if(method==='disconnected'){settle('lost');return}
     if(!p || typeof p!=='object')return
     if(method==='nixia/file_read' && p?.path){
@@ -535,6 +534,7 @@ export async function run(input,publish,transport=connect,signal,internal=false,
     }
     const eventTurn=p.turnId || p.turn?.id
     if(turnId && ((p.turnId && p.turnId!==turnId) || (p.turn?.id && p.turn.id!==turnId)))return
+    codexIdleReset?.()
     if(method==='turn/started' && !turnId)turnId=eventTurn
     if(method==='thread/tokenUsage/updated' && turnId && p.turnId===turnId){
       const u=p.tokenUsage?.last

@@ -1140,3 +1140,35 @@ console.log('Host quota windows honor elapsed seconds and milliseconds')
   assert.ok(fixture.closed())
   console.log('Cancelled collaborative tasks do not emit failed-stage events')
 }
+
+{
+  const fixture=fake({hang:true}),original=global.setTimeout
+  let receive,deadline
+  const transport=(kind,emit,opts)=>{
+    receive=emit
+    return fixture.transport(kind,emit,opts)
+  }
+  try{
+    global.setTimeout=(fn,ms,...args)=>{
+      if(ms!==360000)return original(fn,ms,...args)
+      deadline=fn
+      return {unref(){}}
+    }
+    const result=run({kind:'codex',action:'run',text:'示例'},()=>{},transport)
+    await new Promise(resolve=>setImmediate(resolve))
+    const initial=deadline
+    assert.equal(typeof initial,'function')
+    const delta=(threadId,turnId)=>receive({method:'item/agentMessage/delta',params:{threadId,turnId,delta:'test'}})
+    delta('abc','t')
+    const active=deadline
+    delta('other','t')
+    delta('abc','stale')
+    const final=deadline
+    final()
+    await assert.rejects(result,/空闲等待超时/)
+    assert.notEqual(active,initial)
+    assert.equal(final,active)
+    assert(fixture.calls.includes('turn/interrupt')&&fixture.closed())
+  }finally{global.setTimeout=original}
+  console.log('Codex idle deadline ignores stale turns and unrelated threads')
+}
