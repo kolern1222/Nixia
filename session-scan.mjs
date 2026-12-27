@@ -147,10 +147,10 @@ export function createSessionScanner(base,scanCacheFile){
     if(a && a.size===f.size && a.time===f.mtimeMs)return a
     if(!a||a.size>f.size||(a.size===f.size&&a.time!==f.mtimeMs)){
       a={identity:f.identity,offset:0,total:0,daily:{},start:0,done:0,delta:0,working:false}
-      states.set(f.path,a)
-      cacheDirty=true
+    }else{
+      // Keep counters and the committed byte offset together across failed reads.
+      a={...a,daily:{...a.daily}}
     }
-    if(a.size===f.size)return a
     let fd
     try{
       fd=fs.openSync(f.path,'r')
@@ -163,7 +163,7 @@ export function createSessionScanner(base,scanCacheFile){
       while(filePos<f.size){
         const toRead=Math.min(readBuf.length,f.size-filePos)
         const n=fs.readSync(fd,readBuf,0,toRead,filePos)
-        if(n<=0)break
+        if(n<=0)throw new Error("Session shortened during scan")
         const chunk=readBuf.subarray(0,n)
         let pos=0
         while(pos<n){
@@ -185,9 +185,11 @@ export function createSessionScanner(base,scanCacheFile){
         filePos+=n
       }
       a.offset=committedOffset
-      if(filePos>=f.size){a.size=f.size;a.time=f.mtimeMs}
-      cacheDirty=true
+      a.size=f.size
+      a.time=f.mtimeMs
     }finally{if(fd!==undefined)fs.closeSync(fd)}
+    states.set(f.path,a)
+    cacheDirty=true
     return a
   }
 
