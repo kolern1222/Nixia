@@ -607,7 +607,18 @@ export async function run(input,emit,transport=connect,signal,internal=false,sha
   }
   function interrupt(){
     if(sessionId)client.send({method:'session/cancel',params:{sessionId}})
-    if(threadId&&turnId)client.rpc('turn/interrupt',{threadId,turnId},1000).catch(()=>{})
+    let active=turnId
+    if(!active && startingEvents){
+      const candidates=new Set()
+      for(const {method,params} of startingEvents){
+        const id=params.turn?.id || params.turnId
+        if(!id || id===prior?.turnId)continue
+        if(method==='turn/started')candidates.add(id)
+        if(method==='turn/completed')candidates.delete(id)
+      }
+      if(candidates.size===1)active=candidates.values().next().value
+    }
+    if(threadId&&active)client.rpc('turn/interrupt',{threadId,turnId:active},1000).catch(()=>{})
     settle('cancelled')
   }
   let timer
@@ -735,11 +746,16 @@ export async function run(input,emit,transport=connect,signal,internal=false,sha
       const turnInput=[{type:'text',text:composed,text_elements:[]},...validImages.map(img=>({type:'localImage',path:img.path}))]
       // Same-thread notifications may arrive before the RPC result identifies this turn.
       startingEvents=[]
-      const start=await client.rpc('turn/start',{threadId,input:turnInput,...(effort?{effort}:{}),sandboxPolicy:turnSandbox,approvalPolicy:'never'})
+      const pendingStart=client.rpc('turn/start',{threadId,input:turnInput,...(effort?{effort}:{}),sandboxPolicy:turnSandbox,approvalPolicy:'never'})
+      const start=await Promise.race([pendingStart,ended.then(()=>null)])
+      signal?.throwIfAborted()
       turnId=start?.turn?.id || turnId
       const early=startingEvents
       startingEvents=null
-      for(const message of early)event(message)
+      for(const message of early){
+        signal?.throwIfAborted()
+        event(message)
+      }
       early.length=0
       const status=await Promise.race([ended,new Promise(resolve=>{
         const arm=()=>{

@@ -1052,3 +1052,38 @@ console.log('Host quota windows honor elapsed seconds and milliseconds')
   assert.ok(fixture.closed())
   console.log('Codex start response identifies the active turn before replaying early events')
 }
+
+{
+  const fixture=fake(),ctrl=new AbortController(),interrupted=[],deltas=[]
+  let ready,release
+  const started=new Promise(resolve=>{ready=resolve})
+  const pending=new Promise(resolve=>{release=resolve})
+  const transport=(kind,emit,options)=>{
+    const base=fixture.transport(kind,emit,options)
+    return {...base,rpc:async(method,p)=>{
+      if(method==='turn/start'){
+        const notify=(method,id)=>emit({method,params:{threadId:'abc',turn:{id}}})
+        notify('turn/started','old')
+        notify('turn/completed','old')
+        notify('turn/started','current')
+        emit({method:'item/agentMessage/delta',params:{threadId:'abc',turnId:'current',delta:'late'}})
+        ready()
+        return pending
+      }
+      if(method==='turn/interrupt')interrupted.push(p.turnId)
+      return base.rpc(method,p)
+    }}
+  }
+  const result=run({kind:'codex',action:'run',text:'示例'},e=>{if(e.delta)deltas.push(e.delta)},transport,ctrl.signal)
+  await started
+  ctrl.abort()
+  const cancelled=assert.rejects(result,{name:'AbortError'})
+  await new Promise(resolve=>setImmediate(resolve))
+  const closed=fixture.closed()
+  release({turn:{id:'current'}})
+  await cancelled
+  assert.deepEqual(interrupted,['current'])
+  assert.equal(closed,true)
+  assert.deepEqual(deltas,[])
+  console.log('Codex pending start cancellation closes before the RPC reply')
+}
