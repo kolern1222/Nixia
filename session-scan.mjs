@@ -56,10 +56,12 @@ export function createSessionScanner(base,scanCacheFile){
     }catch{}
   }
 
-  function saveScanCache(){
+  function saveScanCache(now){
     if(!scanCacheFile || !cacheDirty)return
     cacheDirty=false
-    const cutoffDay=day(Date.now()-130*86400000)
+    const cutoff=new Date(now)
+    cutoff.setDate(cutoff.getDate()-130)
+    const cutoffDay=day(cutoff)
     let bestQuotaKey='', bestQuotaStamp=-1
     for(const [k,a] of states.entries()){
       if(a.quota && (a.stamp||0)>bestQuotaStamp){bestQuotaStamp=a.stamp||0;bestQuotaKey=k}
@@ -244,8 +246,8 @@ export function createSessionScanner(base,scanCacheFile){
       if((a.stamp||0)>(latest.stamp||0)) latest=a
       for(const [k,v] of Object.entries(a.daily))totals[k]=(totals[k]||0)+v
     }
-    saveScanCache()
-    const history=Array.from({length:126},(_,i)=>{const date=new Date();date.setDate(date.getDate()-125+i);return totals[day(date)]||0})
+    saveScanCache(now)
+    const history=Array.from({length:126},(_,i)=>{const date=new Date(now);date.setDate(date.getDate()-125+i);return totals[day(date)]||0})
     return {active,latest,working,history}
   }
 }

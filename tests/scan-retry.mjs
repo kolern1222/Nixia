@@ -52,3 +52,20 @@ try{
     }
   }finally{fs.rmSync(root,{recursive:true,force:true})}
 }
+
+// A slow scan may finish on a different day. Use the caller's snapshot throughout.
+{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'nx-day-'))
+  try{
+    const file=path.join(root,'sessions','date.jsonl'), cache=path.join(root,'cache.json')
+    fs.mkdirSync(path.dirname(file))
+    const row=(date,total)=>JSON.stringify({type:'event_msg',timestamp:date.toISOString(),
+      payload:{type:'token_count',info:{total_token_usage:{total_tokens:total}}}})
+    const before=new Date(2024,2,9,23,59,59), after=new Date(2024,2,10,23,30)
+    fs.writeFileSync(file,row(before,9)+'\n'+row(after,15)+'\n')
+    const scan=createSessionScanner(root,cache)
+    assert.equal(scan(+before).history.at(-1),9)
+    assert.deepEqual(scan(+after).history.slice(-2),[9,6])
+    assert.deepEqual(createSessionScanner(root,cache)(+after).history.slice(-2),[9,6])
+  }finally{fs.rmSync(root,{recursive:true,force:true})}
+}
