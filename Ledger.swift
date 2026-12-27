@@ -56,7 +56,7 @@ final class Ledger {
             }
             let migrate="""
             INSERT INTO step(job_id,step_id,ord,payload)
-              SELECT j.id,json_extract(e.value,'$.id'),e.key,CAST(e.value AS BLOB)
+              SELECT j.id,upper(json_extract(e.value,'$.id')),e.key,CAST(e.value AS BLOB)
               FROM job AS j, json_each(CAST(j.payload AS TEXT),'$.steps') AS e
               WHERE json_array_length(CAST(j.payload AS TEXT),'$.steps')>0;
             UPDATE job SET payload=CAST(json_set(CAST(payload AS TEXT),'$.steps',json('[]')) AS BLOB)

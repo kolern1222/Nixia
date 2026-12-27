@@ -66,3 +66,14 @@ db.execute('ROLLBACK TO SAVEPOINT write_job')
 db.execute('RELEASE SAVEPOINT write_job')
 assert db.execute(step_sql,('a',)).fetchall()==[('one',b'new'),('two',b'sibling')]
 db.close()
+
+# UUID.uuidString uses uppercase even when the embedded JSON used lowercase.
+with sqlite3.connect(':memory:') as db:
+    db.executescript('CREATE TABLE job(id,updated,payload); CREATE TABLE step(job_id,step_id,ord,payload,PRIMARY KEY(job_id,step_id));')
+    key='abcdefff-1111-4444-aaaa-bbbbbbbbbbbb'
+    original={'id':key,'future':17}
+    db.execute('INSERT INTO job VALUES(?,?,?)',('legacy',1,json.dumps({'steps':[original]})))
+    db.executescript('BEGIN IMMEDIATE;'+move)
+    row=db.execute('SELECT step_id,payload FROM step').fetchone()
+    assert row[0]==key.upper(),row[0]
+    assert json.loads(row[1])==original
