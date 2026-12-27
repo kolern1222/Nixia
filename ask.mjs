@@ -21,10 +21,20 @@ if(process.argv[2]==='deepseek' && process.argv[4]==='chat'){
 if(!q.trim()||codePointCount(q)>3000)process.exit(2)
 const [, , provider, effort] = process.argv
 if (provider === 'deepseek') {
-  const {deepSeek} = await import('./deepseek.mjs')
-  const result = await deepSeek(q, effort, history, process.argv[4]==='recommend','chat',process.argv[5],undefined,process.argv[6]?.split(','))
-  process.stdout.write(result.text || result.error)
-  process.exitCode = result.error ? 3 : 0
+  const {stopOnParentExit}=await import('./connections.mjs')
+  const controller=new AbortController()
+  stopOnParentExit(()=>controller.abort())
+  const {deepSeek}=await import('./deepseek.mjs')
+  try{
+    const result=await deepSeek(q,effort,history,process.argv[4]==='recommend','chat',
+      process.argv[5],undefined,process.argv[6]?.split(','),{signal:controller.signal})
+    controller.signal.throwIfAborted()
+    process.stdout.write(result.text || result.error)
+    process.exitCode=result.error ? 3 : 0
+  }catch(error){
+    if(!controller.signal.aborted)throw error
+    process.exitCode=130
+  }
 } else if (provider === 'codex') {
   await runCodex()
 } else {
