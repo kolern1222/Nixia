@@ -775,60 +775,6 @@ struct HarnessPlanExecControls:View {
     }
 }
 
-struct LiveStepOutputView:View {
-    @ObservedObject var buffer:LiveStepBuffer
-    let runnerLabel:String
-    let workspacePath:String?
-    let onPreviewHTML:(String)->Void
-    let onBringCommandOutput:(String)->Void
-    var body:some View {
-        if !buffer.text.isEmpty {
-            MarkdownTextView(
-                buffer.text,
-                fontSize:13,
-                lineSpacing:4,
-                isStreaming:true,
-                workspacePath:workspacePath,
-                onPreviewHTML:onPreviewHTML,
-                onBringCommandOutput:onBringCommandOutput
-            )
-        } else {
-            HStack(spacing:6){
-                ProgressView().controlSize(.mini)
-                Text("正在等待 \(runnerLabel) 流式返回…").font(.system(size:12)).foregroundStyle(quiet)
-            }
-        }
-    }
-}
-
-struct LiveStageOutputView:View {
-    @ObservedObject var buffer:LiveStepBuffer
-    let stageId:String
-    let fallbackText:String
-    let workspacePath:String?
-    let onPreviewHTML:(String)->Void
-    let onBringCommandOutput:(String)->Void
-    var body:some View {
-        let text=buffer.stageOutputs[stageId] ?? fallbackText
-        if !text.isEmpty {
-            MarkdownTextView(
-                text,
-                fontSize:12.5,
-                lineSpacing:3.5,
-                isStreaming:true,
-                workspacePath:workspacePath,
-                onPreviewHTML:onPreviewHTML,
-                onBringCommandOutput:onBringCommandOutput
-            )
-        } else {
-            HStack(spacing:6){
-                ProgressView().controlSize(.mini)
-                Text("等待该阶段返回流式内容…").font(.system(size:11.5)).foregroundStyle(quiet)
-            }
-        }
-    }
-}
-
 struct ParallelGroupSection<Card:View>:View {
     @ObservedObject var desk:Coordinator
     let steps:[RelayStep]

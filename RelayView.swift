@@ -710,45 +710,6 @@ struct RelayView:View {
         .sheet(isPresented:$showStudio){Studio(desk:desk)}
     }
 
-    // MARK: - 后台队列中栏旁观视图
-    var queueObserver:some View {
-        VStack(alignment:.leading,spacing:10){
-            if let current=desk.active {
-                HStack{
-                    Label("后台队列直播旁观 · \(current.name)",systemImage:"dot.radiowaves.left.and.right")
-                        .font(.system(size:13,weight:.semibold)).foregroundStyle(sage)
-                    Spacer()
-                    Button("返回我的编辑区"){desk.observingQueue=false}
-                        .font(.caption.weight(.medium)).foregroundStyle(rust)
-                        .padding(.horizontal,10).padding(.vertical,4).background(oatColor(0xfbe5d3),in:Capsule())
-                }.padding(11).background(paper,in:RoundedRectangle(cornerRadius:12)).overlay(RoundedRectangle(cornerRadius:12).stroke(sage.opacity(0.45)))
-
-                VStack(alignment:.leading,spacing:8){
-                    HStack{
-                        Text(current.draft.runner.label).font(.caption.weight(.semibold)).padding(.horizontal,8).padding(.vertical,2).background(oatColor(0xfbe5d3),in:Capsule()).foregroundStyle(rust)
-                        QueueLivePhaseText(live:desk.queueLive,fallback:"",font:.caption,color:quiet)
-                        Spacer()
-                        if let start=desk.activeQueueStarted {
-                            TimelineView(.periodic(from:start,by:1)){ctx in
-                                Text("已运行 \(max(0,Int(ctx.date.timeIntervalSince(start)))) 秒").font(.caption.monospacedDigit()).foregroundStyle(quiet)
-                            }
-                        }
-                    }
-                    Text("输入：\(current.draft.clean)").font(.system(size:12)).foregroundStyle(quiet).lineLimit(3)
-                    Divider()
-                    ScrollView {
-                        QueueLiveOutputView(
-                            live:desk.queueLive,
-                            workspacePath:desk.active?.workspacePath ?? desk.effectiveWorkspacePath,
-                            onPreviewHTML:{workbench.openHTMLSnippet($0,baseDir:desk.active?.workspacePath ?? desk.effectiveWorkspacePath)}
-                        )
-                    }
-                }.modifier(Paper()).frame(maxHeight:.infinity)
-            }
-        }.padding(13)
-    }
-
-
     // MARK: - 三栏响应式主布局
     var layout:some View {
         VStack(spacing:0){
@@ -997,41 +958,6 @@ struct RelayView:View {
                         .disabled(capture.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || capture.count>60000)
                 }
             }.padding().background(cream).environment(\.colorScheme,.light)
-        }
-    }
-}
-
-private struct QueueLivePhaseText:View {
-    @ObservedObject var live:QueueLiveBuffer
-    let fallback:String
-    let font:Font
-    let color:Color
-    var body:some View {
-        let text=live.phase.isEmpty ? fallback : live.phase
-        if !text.isEmpty {
-            Text(text).font(font).foregroundStyle(color).lineLimit(1)
-        }
-    }
-}
-
-private struct QueueLiveOutputView:View {
-    @ObservedObject var live:QueueLiveBuffer
-    let workspacePath:String?
-    let onPreviewHTML:(String)->Void
-    var body:some View {
-        if live.output.isEmpty {
-            Text("正在等待模型返回首字…")
-                .font(.system(size:13)).lineSpacing(4).foregroundStyle(quiet)
-                .frame(maxWidth:.infinity,alignment:.leading)
-        } else {
-            MarkdownTextView(
-                live.output,
-                fontSize:13,
-                lineSpacing:4,
-                isStreaming:true,
-                workspacePath:workspacePath,
-                onPreviewHTML:onPreviewHTML
-            )
         }
     }
 }
