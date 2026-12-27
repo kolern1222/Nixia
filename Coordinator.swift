@@ -349,6 +349,8 @@ final class Coordinator:ObservableObject {
     @Published var queueNote=""
     @Published var resumeOnQuota=false
     var worker:Coordinator?
+    // No result object exists to pass through returned when a launch record is absent.
+    var unrecordableStart:((String)->Void)?
     var returned:((Job,Bool)->Void)?
     var onProgress:((String,String,[StageTrace])->Void)?
     init(storage:Ledger){store=storage}

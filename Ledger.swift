@@ -109,10 +109,14 @@ final class Ledger {
             steps.append(step)
         }
     }
-    private func readUnlocked() throws -> [Job] {
+    private func readUnlocked(id:UUID?=nil) throws -> [Job] {
         var stmt:OpaquePointer?
-        guard sqlite3_prepare_v2(db,"SELECT id,payload,updated FROM job ORDER BY updated DESC",-1,&stmt,nil)==SQLITE_OK else{throw Fault.database}
+        let query=id==nil ? "SELECT id,payload,updated FROM job ORDER BY updated DESC" : "SELECT id,payload,updated FROM job WHERE id=?"
+        guard sqlite3_prepare_v2(db,query,-1,&stmt,nil)==SQLITE_OK else{throw Fault.database}
         defer{sqlite3_finalize(stmt)}
+        if let id {
+            guard sqlite3_bind_text(stmt,1,id.uuidString,-1,unsafeBitCast(-1,to:sqlite3_destructor_type.self))==SQLITE_OK else{throw Fault.database}
+        }
         let stepReader=try prepareStepReader()
         defer{sqlite3_finalize(stepReader)}
         let decoder=JSONDecoder()
@@ -237,6 +241,9 @@ final class Ledger {
                 throw error
             }
         }
+    }
+    func readJob(_ id:UUID) throws -> Job? {
+        try queue.sync{try readUnlocked(id:id).first}
     }
     func read() throws -> [Job] {
         try queue.sync{try readUnlocked()}

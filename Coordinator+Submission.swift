@@ -232,7 +232,7 @@ extension Coordinator {
             let ticket=self.lockStep(committedTurn.id,jobId:targetCopy.id,sentPlan.runner)
             if sentPlan.runner == .agy {self.handoff(committedTurn.id,ticket);return}
             let stopStage=(sentPlan.runner == .brain && targetCopy.gateEnabled) ? 1 : nil
-            self.startStep(committedTurn.id,ticket:ticket,plan:sentPlan,context:ctxPayloads.isEmpty ? nil:ctxPayloads,files:filesToSend.isEmpty ? nil:filesToSend,images:imagesToSend.isEmpty ? nil:imagesToSend,stopAfterStage:stopStage,resume:nil,bypassQuota:bypassQuota)
+            self.startStep(committedTurn.id,jobId:targetCopy.id,ticket:ticket,plan:sentPlan,context:ctxPayloads.isEmpty ? nil:ctxPayloads,files:filesToSend.isEmpty ? nil:filesToSend,images:imagesToSend.isEmpty ? nil:imagesToSend,stopAfterStage:stopStage,resume:nil,bypassQuota:bypassQuota)
         }
         if asyncGit && effectiveWorkspaceTurbo,let ws=effectiveWorkspacePath,sentPlan.runner != .agy {
             let stillValid=submissionGuard()
@@ -337,7 +337,7 @@ extension Coordinator {
             self.jobPhases[targetCopy.id]="\(createdSteps.count) 模型并行处理中\(wtBadge) · \(labelList)"
             self.refreshBusyState()
             for (st,t) in zip(createdSteps,tickets) {
-                self.startStep(st.id,ticket:t,plan:st.plan,context:ctxPayloads.isEmpty ? nil:ctxPayloads,files:filesToSend.isEmpty ? nil:filesToSend,images:imagesToSend.isEmpty ? nil:imagesToSend,stopAfterStage:nil,resume:nil,bypassQuota:bypassQuota)
+                self.startStep(st.id,jobId:targetCopy.id,ticket:t,plan:st.plan,context:ctxPayloads.isEmpty ? nil:ctxPayloads,files:filesToSend.isEmpty ? nil:filesToSend,images:imagesToSend.isEmpty ? nil:imagesToSend,stopAfterStage:nil,resume:nil,bypassQuota:bypassQuota)
             }
         }
 
@@ -482,7 +482,7 @@ extension Coordinator {
         guard persist(copy,changedSteps:[turn.id]) else{return}
         shown=turn.id
         let ticket=lockStep(turn.id,jobId:copy.id,runner)
-        startStep(turn.id,ticket:ticket,plan:execPlan,context:payload.isEmpty ? nil:payload,files:carriedFiles.isEmpty ? nil:carriedFiles,stopAfterStage:nil,resume:nil,bypassQuota:bypassQuota)
+        startStep(turn.id,jobId:copy.id,ticket:ticket,plan:execPlan,context:payload.isEmpty ? nil:payload,files:carriedFiles.isEmpty ? nil:carriedFiles,stopAfterStage:nil,resume:nil,bypassQuota:bypassQuota)
     }
 
     // Check only providers reached before the next requested pause.
@@ -549,7 +549,7 @@ extension Coordinator {
         let carriedFiles=projectRulePayloads(refs:&dummyRefs)+reloadAttachedFilePayloads(from:original.attachedFilePaths)
         let nextStop:Int? = copy.gateEnabled ? (pausedStage == 1 ? 2 : (pausedStage == 2 && effectiveWorkspaceTurbo ? 3 : nil)) : nil
         let resume=ResumePayload(afterStage:pausedStage,criteria:criteria,proposal:proposal,packet:pkt,stages:copy.steps[i].stages)
-        startStep(stepId,ticket:ticket,plan:original.plan,context:ctxPayloads.isEmpty ? nil:ctxPayloads,files:carriedFiles.isEmpty ? nil:carriedFiles,stopAfterStage:nextStop,resume:resume,bypassQuota:bypassQuota)
+        startStep(stepId,jobId:copy.id,ticket:ticket,plan:original.plan,context:ctxPayloads.isEmpty ? nil:ctxPayloads,files:carriedFiles.isEmpty ? nil:carriedFiles,stopAfterStage:nextStop,resume:resume,bypassQuota:bypassQuota)
     }
 
     func reviseQuotaReason(for step:RelayStep)->String? {
@@ -603,7 +603,7 @@ extension Coordinator {
         let carriedFiles=projectRulePayloads(refs:&dummyRefs)+reloadAttachedFilePayloads(from:original.attachedFilePaths)
         let nextStop:Int? = copy.gateEnabled ? 2 : nil
         let resume=ResumePayload(afterStage:1,criteria:original.stageCriteria,proposal:original.stageProposal,packet:nil,stages:keptStages,reviseFeedback:fb)
-        startStep(stepId,ticket:ticket,plan:original.plan,context:ctxPayloads.isEmpty ? nil:ctxPayloads,files:carriedFiles.isEmpty ? nil:carriedFiles,stopAfterStage:nextStop,resume:resume,bypassQuota:bypassQuota)
+        startStep(stepId,jobId:copy.id,ticket:ticket,plan:original.plan,context:ctxPayloads.isEmpty ? nil:ctxPayloads,files:carriedFiles.isEmpty ? nil:carriedFiles,stopAfterStage:nextStop,resume:resume,bypassQuota:bypassQuota)
     }
 
     func fixVerificationIssues(from source:RelayStep,via runner:Runner,bypassQuota:Bool=false,preparation:SnapshotPreparation = .pending){
@@ -649,7 +649,7 @@ extension Coordinator {
         guard persist(copy,changedSteps:[turn.id]) else{return}
         shown=turn.id
         let ticket=lockStep(turn.id,jobId:copy.id,runner)
-        startStep(turn.id,ticket:ticket,plan:fixPlan,context:payload.isEmpty ? nil:payload,files:carriedFiles.isEmpty ? nil:carriedFiles,stopAfterStage:nil,resume:nil,bypassQuota:bypassQuota)
+        startStep(turn.id,jobId:copy.id,ticket:ticket,plan:fixPlan,context:payload.isEmpty ? nil:payload,files:carriedFiles.isEmpty ? nil:carriedFiles,stopAfterStage:nil,resume:nil,bypassQuota:bypassQuota)
     }
 
     func forkQuotaReason(_ step:RelayStep,runner:Runner)->String? {
@@ -707,7 +707,7 @@ extension Coordinator {
         let refIds=Set((original.contextRefs ?? []).map{$0.id})
         let (ctxPayloads,_)=buildContext(for:refIds,includeExcerpt:original.contextRefs?.contains(where:{$0.stepNumber==0}) == true,memory:forkMemory)
         let stopStage=(runner == .brain && copy.gateEnabled) ? 1 : nil
-        startStep(fork.id,ticket:ticket,plan:newPlan,context:ctxPayloads.isEmpty ? nil:ctxPayloads,files:carriedFiles.isEmpty ? nil:carriedFiles,stopAfterStage:stopStage,resume:nil,bypassQuota:bypassQuota)
+        startStep(fork.id,jobId:copy.id,ticket:ticket,plan:newPlan,context:ctxPayloads.isEmpty ? nil:ctxPayloads,files:carriedFiles.isEmpty ? nil:carriedFiles,stopAfterStage:stopStage,resume:nil,bypassQuota:bypassQuota)
     }
 
     func retryStep(_ stepId:UUID,bypassQuota:Bool=false){

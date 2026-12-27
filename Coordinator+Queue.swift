@@ -106,6 +106,10 @@ extension Coordinator {
             self.activeOutput=outputText
             self.activeStages=stagesList
         }
+        child.unrecordableStart={ [weak self,weak child] message in
+            guard let self,let child else{return}
+            self.releaseUnstartedWorker(child,message:message)
+        }
         child.returned={ [weak self] result,success in
             guard let self else{return}
             self.jobs.removeAll{$0.id==result.id}

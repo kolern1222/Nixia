@@ -669,3 +669,50 @@ do {
         assert(records.first{$0.id==owner.job.id}?.steps.last?.note==step.note)
     }
 }
+
+// Deliberately corrupt only an isolated test coordinator's launch registration.
+// This branch is not known to arise through a normal submit/parallel/resume.
+do {
+    for scenario in ["missing-map","wrong-map","stale-ticket","missing-ticket","disk-only","missing-row","terminal-row"] {
+        let ledger=try Ledger(folder:directory.appendingPathComponent("launch-"+scenario))
+        let worker=Coordinator(storage:ledger)
+        let plan=Plan(runner:.codex,text:"repair-drop-done")
+        let step=RelayStep(plan:plan)
+        var expected=Job()
+        expected.steps=[step]
+        if scenario=="terminal-row" {expected.steps[0].status = .received;expected.steps[0].output="keep me"}
+        let other=Job(),ticket=UUID(),newer=UUID()
+        try ledger.write(other)
+        if scenario != "missing-row" {try ledger.write(expected)}
+        worker.job=other
+        worker.jobs=["disk-only","missing-row"].contains(scenario) ? [other] : [other,expected]
+        if scenario != "missing-ticket" {worker.runningTickets[step.id]=(scenario=="stale-ticket" ? newer:ticket)}
+        worker.runningRunners[step.id] = .codex
+        if scenario != "missing-map" {worker.runningJobIds[step.id]=(scenario=="wrong-map" ? other.id:expected.id)}
+        var callbacks=0,unrecordable=0
+        worker.returned={job,committed in
+            callbacks+=1
+            assert(job.id==expected.id && committed)
+        }
+        worker.unrecordableStart={_ in unrecordable+=1}
+        worker.startStep(step.id,jobId:expected.id,ticket:ticket,plan:plan,context:nil,files:nil,stopAfterStage:nil,resume:nil)
+        if scenario=="stale-ticket" {
+            assert(worker.runningTickets[step.id]==newer && worker.runningProcs.isEmpty && callbacks==0 && unrecordable==0)
+            continue
+        }
+        if scenario=="missing-map" {waitForTask{!worker.anyBusy}}
+        let finished=try ledger.readJob(expected.id)
+        assert(worker.runningTickets.isEmpty && worker.runningJobIds.isEmpty && worker.runningProcs.isEmpty && worker.liveBuffers.isEmpty)
+        if scenario=="missing-row" || scenario=="terminal-row" {
+            assert(callbacks==0 && unrecordable==1 && !worker.banner.isEmpty)
+            if scenario=="missing-row" {assert(finished==nil)}
+            else {assert(finished?.steps[0].status == .received && finished?.steps[0].output=="keep me")}
+        } else {
+            assert(callbacks==1 && unrecordable==0)
+            if scenario=="missing-map" {assert(finished?.steps[0].status == .received && finished?.steps[0].output=="untouched ✓")}
+            else {assert(finished?.steps[0].status == .failed && finished?.steps[0].output=="")}
+        }
+        let unrelated=try ledger.readJob(other.id)
+        assert(unrelated?.steps.isEmpty==true && worker.job.id==other.id)
+    }
+}

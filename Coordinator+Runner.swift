@@ -135,16 +135,59 @@ extension Coordinator {
         return "已查看：\(path)"
     }
 
-    func startStep(_ stepId:UUID,ticket id:UUID,plan:Plan,context:[ContextItemPayload]?,files:[FileItemPayload]?,images:[ImageItemPayload]?=nil,stopAfterStage:Int?,resume:ResumePayload?,bypassQuota:Bool=false){
-        let p=pet.process("agent-host"),out=Pipe(),errPipe=Pipe(),input=Pipe()
-        let registeredJobId=runningJobIds[stepId]
-        let targetJobId=registeredJobId ?? ([job]+jobs).first(where:{$0.steps.contains{$0.id==stepId}})?.id
-        guard let targetJobId,
-              let targetJob=(job.id == targetJobId) ? job : jobs.first(where:{$0.id==targetJobId}) else{
-            HostErrorLog.append("startStep target job unresolved step=\(stepId.uuidString)")
-            completeStep(stepId,status:.failed,message:"未找到该步骤所属任务，已停止以避免在错误工作区执行。")
+    // Only consulted for a broken launch, never to choose a workspace or start a
+    // process. Restore an existing running row to the failure/commit path without
+    // replacing other steps, unsaved metadata, a terminal row, or a deleted job.
+    private func restoreFailedLaunchRow(_ stepId:UUID,jobId:UUID,current:Job?)->Bool {
+        guard current?.steps.contains(where:{$0.id==stepId}) != true,
+              let store,let stored=try? store.readJob(jobId),
+              let index=stored.steps.firstIndex(where:{$0.id==stepId && $0.status == .running}) else{return false}
+        if let current {
+            let otherIds=stored.steps.filter{$0.id != stepId}.map(\.id)
+            guard current.steps.map(\.id)==otherIds else{return false}
+            mutateJob(jobId){$0.steps.insert(stored.steps[index],at:index)}
+        } else {
+            jobs.append(stored)
+        }
+        return true
+    }
+
+    func startStep(_ stepId:UUID,jobId expected:UUID,ticket id:UUID,plan:Plan,context:[ContextItemPayload]?,files:[FileItemPayload]?,images:[ImageItemPayload]?=nil,stopAfterStage:Int?,resume:ResumePayload?,bypassQuota:Bool=false){
+        // A superseded callback (or duplicate start) never finishes the newer run.
+        if let current=runningTickets[stepId],current != id {return}
+        guard runningProcs[stepId]==nil else{return}
+        let owner=(job.id==expected) ? job : jobs.first(where:{$0.id==expected})
+        guard let targetJob=owner,let turn=targetJob.steps.first(where:{$0.id==stepId}),turn.status == .running else {
+            guard runningTickets[stepId]==id else{return}
+            runningJobIds[stepId]=expected
+            if restoreFailedLaunchRow(stepId,jobId:expected,current:owner) {
+                HostErrorLog.append("startStep recovered persisted row for failure job=\(expected) step=\(stepId) ticket=\(id)")
+                completeStep(stepId,status:.failed,message:"内存中的运行记录不完整，未发送请求。")
+                return
+            }
+            let message="未找到可安全更新的原任务步骤，未发送请求；没有覆盖已有记录。"
+            HostErrorLog.append("startStep missing running record job=\(expected) step=\(stepId) ticket=\(id)")
+            _ = releaseStep(stepId)
+            liveBuffers.removeValue(forKey:stepId)
+            banner=message
+            unrecordableStart?(message)
             return
         }
+        let registered=runningJobIds[stepId]
+        // The caller supplies the ID that it just persisted. Install that same ID
+        // before any event or completion can consult the registration.
+        runningJobIds[stepId]=expected
+        guard runningTickets[stepId]==id,runningRunners[stepId]==plan.runner,turn.plan.runner==plan.runner,
+              registered==nil || registered==expected else {
+            HostErrorLog.append("startStep inconsistent registration job=\(expected) step=\(stepId) ticket=\(id)")
+            completeStep(stepId,status:.failed,message:"运行登记与任务步骤不一致，未发送请求。")
+            return
+        }
+        if registered==nil {
+            HostErrorLog.append("startStep restored job=\(expected) step=\(stepId) ticket=\(id)")
+            refreshBusyState()
+        }
+        let p=pet.process("agent-host"),out=Pipe(),errPipe=Pipe(),input=Pipe()
         let targetParent=targetJob.parentJobId.flatMap{pid in jobs.first{$0.id==pid}}
         let targetWorkspacePath:String? = {
             if let p=targetJob.workspacePath,!p.isEmpty {return p}
@@ -163,8 +206,7 @@ extension Coordinator {
             if let p=targetParent {return p.fullNativeEnabled}
             return false
         }()
-        let turn=targetJob.steps.first{$0.id==stepId}
-        let prior=turn?.continuedFrom.flatMap{ref in targetJob.steps.first{$0.id==ref}?.nativeSession}
+        let prior=turn.continuedFrom.flatMap{ref in targetJob.steps.first{$0.id==ref}?.nativeSession}
         let request=HostRequest(
             dsTokens:bypassQuota ? "0":String(pet.m.limits.dsTokens),
             codexFloor:bypassQuota ? "0":String(pet.m.limits.codex),
@@ -176,20 +218,20 @@ extension Coordinator {
             leadEffort:plan.runner == .brain ? plan.chain.effectiveLeadEffort:nil,
             autoExecute:targetWorkspaceTurbo,
             verifyDelivery:(plan.runner == .brain && plan.chain.verifyEnabled) ? true:nil,
-            preSnapshotRef:turn?.preSnapshotRef,
+            preSnapshotRef:turn.preSnapshotRef,
             effort:plan.effort,
             text:plan.clean,
             context:context,
             files:files,
             images:images,
-            workspacePath:turn?.worktreePath ?? targetWorkspacePath,
+            workspacePath:turn.worktreePath ?? targetWorkspacePath,
             allowWorkspaceRead:targetWorkspaceRead,
             workspaceMode:targetWorkspaceMode,
             fullNative:targetFullNative ? true:nil,
             vmRelaxed:vmRelaxedMode ? true:nil,
             stopAfterStage:stopAfterStage,
             resume:resume,
-            native:turn?.nativeScope != nil,
+            native:turn.nativeScope != nil,
             priorSession:prior,
             bypassQuota:bypassQuota ? true:nil
         )
@@ -583,7 +625,7 @@ extension Coordinator {
         checkpointIfDue(jobId,current:updatedJob)
     }
 
-    private func completeStep(_ stepId:UUID,status:Outcome,message:String){
+    private func releaseStep(_ stepId:UUID)->(Runner?,UUID?,Int) {
         let runner=runningRunners.removeValue(forKey:stepId)
         runningTickets.removeValue(forKey:stepId)
         runningProcs.removeValue(forKey:stepId)
@@ -598,6 +640,11 @@ extension Coordinator {
             jobLastWrite.removeValue(forKey:jid)
         }
         refreshBusyState()
+        return (runner,jobId,remainingForJob)
+    }
+
+    private func completeStep(_ stepId:UUID,status:Outcome,message:String){
+        let (runner,jobId,remainingForJob)=releaseStep(stepId)
         guard let jobId else{
             liveBuffers.removeValue(forKey:stepId)
             return
