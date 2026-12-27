@@ -238,10 +238,15 @@ export function createSessionScanner(base,scanCacheFile){
       if(!keep.has(k)){states.delete(k);cacheDirty=true}
     }
     for(const f of files){
-      let a;try{a=ingest(f)}catch{continue}
+      let a
+      try{a=ingest(f)}catch{
+        // A failed append still has a committed prefix. Never reuse a replaced file.
+        a=states.get(f.path)
+        if(!a || a.identity!==f.identity || a.size>=f.size)continue
+      }
       if(activePaths.has(f.path)){
         if(!active.time)active=a
-        if(a.working&&now-f.mtimeMs<120000)working++
+        if(a.working&&now-a.time<120000)working++
       }
       if((a.stamp||0)>(latest.stamp||0)) latest=a
       for(const [k,v] of Object.entries(a.daily))totals[k]=(totals[k]||0)+v

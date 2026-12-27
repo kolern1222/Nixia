@@ -21,13 +21,23 @@ try{
       if(++reads===2)throw new Error('injected read failure')
       return read(...args)
     }
-    scan()
+    const interrupted=scan()
+    assert.equal(interrupted.history.at(-1),10)
+    assert.equal(interrupted.active.total,10)
+    assert.equal(interrupted.working,0)
   }finally{fs.readSync=read}
   assert.equal(reads,2)
   const recovered=scan()
   assert.equal(recovered.active.delta,5)
   assert.equal(recovered.history.at(-1),15)
   assert.equal(createSessionScanner(base,cache)().active.delta,5)
+  fs.renameSync(file,file+'.old')
+  fs.writeFileSync(file,event('token_count',7)+' '.repeat(80000))
+  try{
+    fs.readSync=()=>{throw new Error('replacement unavailable')}
+    assert.equal(scan().history.at(-1),0)
+  }finally{fs.readSync=read}
+  assert.equal(scan().history.at(-1),7)
 }finally{fs.rmSync(base,{recursive:true,force:true})}
 
 {
