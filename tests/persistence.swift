@@ -532,3 +532,18 @@ do {
     assert(!result.overflowed && result.data==Data("{}".utf8))
     assert(Date().timeIntervalSince(start)<4)
 }
+
+do {
+    let child=Process(),pipe=Pipe()
+    child.executableURL=URL(fileURLWithPath:"/bin/sh")
+    child.arguments=["-c","sleep 5 & printf '{\"delta\":\"end\"}'"]
+    child.standardOutput=pipe
+    try child.run()
+    var deltas:[String]=[]
+    let start=Date()
+    HostEventReader.read(pipe.fileHandleForReading,process:child,limit:1024){event in
+        if let text=event.delta {deltas.append(text)}
+    }
+    child.waitUntilExit()
+    assert(deltas==["end"] && Date().timeIntervalSince(start)<4)
+}

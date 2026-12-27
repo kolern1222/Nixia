@@ -218,14 +218,12 @@ extension Coordinator {
         let errGroup=DispatchGroup()
         errGroup.enter()
         DispatchQueue.global(qos:.utility).async{
-            let fh=errPipe.fileHandleForReading
-            while true {
-                let chunk=fh.availableData
-                if chunk.isEmpty {break}
+            ProcessOutput.pump(p,files:[errPipe.fileHandleForReading]){_,chunk in
                 errLock.lock()
-                errTail.append(chunk)
+                errTail.append(contentsOf:chunk)
                 if errTail.count>4096 {errTail=Data(errTail.suffix(4096))}
                 errLock.unlock()
+                return true
             }
             errGroup.leave()
         }

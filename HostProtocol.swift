@@ -114,9 +114,8 @@ enum HostEventReader {
         func deliver(_ line:Data){
             if !line.isEmpty,let event=try? decoder.decode(HostEvent.self,from:line) {receive(event)}
         }
-        while true {
-            let chunk=file.availableData
-            if chunk.isEmpty {deliver(pending);return}
+        ProcessOutput.pump(process,files:[file]){_,bytes in
+            let chunk=Data(bytes)
             var start=chunk.startIndex
             for end in chunk.indices where chunk[end]==10 {
                 if pending.isEmpty {
@@ -130,9 +129,12 @@ enum HostEventReader {
             }
             if start<chunk.endIndex {pending.append(chunk[start...])}
             if pending.count>limit {
+                pending.removeAll()
                 if process.isRunning {process.terminate()}
-                return
+                return false
             }
+            return true
         }
+        deliver(pending)
     }
 }
