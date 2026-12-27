@@ -168,7 +168,12 @@ enum GitDiffHelper {
         let paths=[file.oldPath,file.path].compactMap{$0}
         let args=["--literal-pathspecs","diff","-M"]
         let head=runGit(cwd:root,args:args+[targetRef,"--"]+paths)
-        var fallback=(head?.code == 0 && !(head?.stdout.isEmpty ?? true)) ? head : runGit(cwd:root,args:args+["--"]+paths)
+        var fallback=head
+        if targetRef != "HEAD" {
+            guard head?.code==0 else{return "（无法读取原始基线，请核对仓库状态）"}
+        } else if head?.code != 0 || head?.stdout.isEmpty == true {
+            fallback=runGit(cwd:root,args:args+["--"]+paths)
+        }
         if targetRef=="HEAD",head?.code != 0,fallback?.stdout.isEmpty == true {
             fallback=runGit(cwd:root,args:args+["--cached","--"]+paths)
         }

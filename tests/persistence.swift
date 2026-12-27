@@ -597,3 +597,28 @@ do {
     preview.previewLines=[]
     assert(preview.previewMarkdownBlocks==MarkdownParser.blocks("",useCache:false))
 }
+
+do {
+    let root=directory.appendingPathComponent("pinned-empty")
+    try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
+    let url=root.appendingPathComponent("note.txt")
+    assert(gitWT(root.path,["init"]).code==0)
+    try "old\n".write(to:url,atomically:true,encoding:.utf8)
+    assert(gitWT(root.path,["add","note.txt"]).code==0)
+    assert(gitWT(root.path,["-c","user.name=Nixia","-c","user.email=test@localhost","commit","-m","initial"]).code==0)
+    try "index\n".write(to:url,atomically:true,encoding:.utf8)
+    assert(gitWT(root.path,["add","note.txt"]).code==0)
+    let row=GitDiffHelper.loadChanges(root.path,baseRef:"HEAD").first!
+    try "old\n".write(to:url,atomically:true,encoding:.utf8)
+    assert(GitDiffHelper.loadDiff(root.path,file:row).contains("无文本差异"))
+    let controller=WorkbenchController()
+    controller.openChangesForDirectory(root.path,label:"base",baseRef:"HEAD")
+    controller.selectedDiffPath="other.txt"
+    controller.selectedDiffText="stale"
+    controller.selectDiffFile(row,workspace:root.path)
+    assert(controller.selectedDiffText.isEmpty)
+    controller.selectedDiffText="stale"
+    controller.clearOverrideGit(workspace:root.path)
+    assert(controller.selectedDiffPath==nil && controller.selectedDiffText.isEmpty)
+    controller.closePane()
+}

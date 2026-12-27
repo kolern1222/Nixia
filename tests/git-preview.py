@@ -34,3 +34,11 @@ with tempfile.TemporaryDirectory() as root:
         else:
             assert result.stdout==name.encode()+b'\0'
     print('Git worktree diff with HEAD filename OK')
+
+    tree=git('rev-parse','HEAD^{tree}').stdout.strip().decode()
+    assert git('--literal-pathspecs','add','--',name).returncode==0
+    assert diff(tree).stdout
+    Path(root,name).write_text('first staged line\n')
+    assert diff(tree).returncode==0 and not diff(tree).stdout
+    assert b'-tracked change' in diff().stdout
+    print('Pinned empty diff differs from index comparison OK')

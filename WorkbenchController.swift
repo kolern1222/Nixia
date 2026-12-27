@@ -152,6 +152,7 @@ final class WorkbenchController:ObservableObject {
     private var diffLoadTicket=UUID()
     private var previewLoadTicket=UUID()
     private var lastRequestedWorkspace:String?
+    private var lastRequestedBase:String?
 
     func refreshGitChanges(workspace:String?){
         let ticket=UUID()
@@ -163,14 +164,15 @@ final class WorkbenchController:ObservableObject {
             gitLoading=false
             return
         }
-        if lastRequestedWorkspace != ws {
+        let activeBase=overrideGitPath != nil ? overrideGitBaseRef : nil
+        if lastRequestedWorkspace != ws || lastRequestedBase != activeBase {
             gitRoot=nil;gitBranch="";gitChanges=[];selectedDiffPath=nil;selectedDiffText=""
             diffLoadTicket=UUID()
         }
         lastRequestedWorkspace=ws
+        lastRequestedBase=activeBase
         let keepPath=selectedDiffPath
         let relaxed=vmRelaxedMode
-        let activeBase=overrideGitPath != nil ? overrideGitBaseRef : nil
         gitLoading=true
         gitError=nil
         DispatchQueue.global(qos:.userInitiated).async{ [weak self] in
@@ -205,6 +207,7 @@ final class WorkbenchController:ObservableObject {
     }
 
     func selectDiffFile(_ file:GitChangeFile,workspace:String?){
+        if selectedDiffPath != file.path {selectedDiffText=""}
         selectedDiffPath=file.path
         let ticket=UUID()
         diffLoadTicket=ticket
