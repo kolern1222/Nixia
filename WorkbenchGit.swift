@@ -168,7 +168,10 @@ enum GitDiffHelper {
         let paths=[file.oldPath,file.path].compactMap{$0}
         let args=["--literal-pathspecs","diff","-M"]
         let head=runGit(cwd:root,args:args+[targetRef,"--"]+paths)
-        let fallback=(head?.code == 0 && !(head?.stdout.isEmpty ?? true)) ? head : runGit(cwd:root,args:args+["--"]+paths)
+        var fallback=(head?.code == 0 && !(head?.stdout.isEmpty ?? true)) ? head : runGit(cwd:root,args:args+["--"]+paths)
+        if targetRef=="HEAD",head?.code != 0,fallback?.stdout.isEmpty == true {
+            fallback=runGit(cwd:root,args:args+["--cached","--"]+paths)
+        }
         let raw=fallback?.stdout ?? ""
         if raw.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
             return "（无文本差异，可能为仅权限变化或二进制文件）"

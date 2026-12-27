@@ -3,6 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 python3 -B scripts/check_release.py
 python3 -B tests/ledger-order.py
+python3 -B tests/git-preview.py
 python3 -B tests/build-stop.py
 python3 -B tests/build-stage.py
 bash -n build.sh

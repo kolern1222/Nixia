@@ -508,3 +508,14 @@ do {
     waitForTask{owner.checkpointTickets.isEmpty}
     assert(owner.banner.isEmpty)
 }
+
+do {
+    let root=directory.appendingPathComponent("unborn-preview")
+    try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
+    assert(gitWT(root.path,["init"]).code==0)
+    let name="首个 [ab] 文件.txt"
+    try "first staged line\n".write(to:root.appendingPathComponent(name),atomically:true,encoding:.utf8)
+    assert(gitWT(root.path,["--literal-pathspecs","add","--",name]).code==0)
+    let row=GitDiffHelper.loadChanges(root.path).first{$0.path==name}!
+    assert(GitDiffHelper.loadDiff(root.path,file:row).contains("+first staged line"))
+}
