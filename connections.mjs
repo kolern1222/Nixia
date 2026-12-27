@@ -534,8 +534,9 @@ export async function gitVerifySummary(dir,baseRef='',vmRelaxed=false){
     const rootRes=await execFileAsync('/usr/bin/git',['-C',dir,'rev-parse','--show-toplevel'],{timeout:2000,maxBuffer:16384})
     const root=String(rootRes.stdout||'').replace(/\n$/,'')
     if(!root)return ''
-    const validBase=typeof baseRef==='string'&&/^[0-9a-fA-F]{7,40}$/.test(baseRef.trim())?baseRef.trim():''
+    const validBase=typeof baseRef==='string'&&/^[0-9a-fA-F]{7,64}$/.test(baseRef.trim())?baseRef.trim():''
     const targetRef=validBase||'HEAD'
+    let incomplete=false
     let statusLines=[]
     try{
       const st=await execFileAsync('/usr/bin/git',['-c','core.quotepath=false','-C',root,'status','--short'],{timeout:2000,maxBuffer:65536})
@@ -544,12 +545,12 @@ export async function gitVerifySummary(dir,baseRef='',vmRelaxed=false){
         const rel=l.slice(3).trim().replace(/^"|"$/g,'').split(' -> ').pop()||''
         return !isBlocked(rel)
       }).slice(0,80)
-    }catch{}
+    }catch{incomplete=true}
     let safeFiles=[]
     try{
       const nl=await execFileAsync('/usr/bin/git',['-c','core.quotepath=false','-C',root,'diff','--name-only','-z',targetRef,'--'],{timeout:2000,maxBuffer:65536})
       safeFiles=String(nl.stdout||'').split('\0').filter(f=>f&&!isBlocked(f)).slice(0,60)
-    }catch{}
+    }catch{incomplete=true}
     let diffStatLines=[]
     try{
       const statArgs=['-c','core.quotepath=false','-C',root,'--literal-pathspecs','diff','--stat',targetRef,'--',...safeFiles]
@@ -559,7 +560,7 @@ export async function gitVerifySummary(dir,baseRef='',vmRelaxed=false){
         const left=l.split('|')[0].trim()
         return !left||!isBlocked(left)
       }).slice(0,60)
-    }catch{}
+    }catch{incomplete=true}
     let diffText=''
     if(safeFiles.length){
       try{
@@ -569,6 +570,7 @@ export async function gitVerifySummary(dir,baseRef='',vmRelaxed=false){
           diffText=rawDiff.length>7500?rawDiff.slice(0,7500)+'\n…（Diff 片段已截断）':rawDiff
         }
       }catch(err){
+        incomplete=true
         const partial=String(err?.stdout||'').trim()
         if(partial)diffText=partial.slice(0,7500)+'\n…（Diff 片段已截断）'
       }
@@ -592,8 +594,9 @@ export async function gitVerifySummary(dir,baseRef='',vmRelaxed=false){
           untrackedPreview.push(`--- ${rel} (${st.size} B) ---\n${clipBody}`)
         }catch{}
       }
-    }catch{}
+    }catch{incomplete=true}
     const sections=[]
+    if(incomplete)sections.push('[Git 摘要不完整，部分命令失败或输出过长，无法据此判断全部改动]')
     if(statusLines.length)sections.push('[git status --short]\n'+statusLines.join('\n'))
     if(diffStatLines.length)sections.push(`[git diff --stat ${targetRef}]\n`+diffStatLines.join('\n'))
     if(diffText)sections.push(`[git diff -U2 ${targetRef}]\n`+diffText)
