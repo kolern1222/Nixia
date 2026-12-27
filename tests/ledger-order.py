@@ -77,3 +77,14 @@ with sqlite3.connect(':memory:') as db:
     row=db.execute('SELECT step_id,payload FROM step').fetchone()
     assert row[0]==key.upper(),row[0]
     assert json.loads(row[1])==original
+
+# A workspace save can carry metadata older than the last streamed checkpoint.
+save_job = re.search(r'"(INSERT (?:OR REPLACE )?INTO job [^"]+)"', full_source).group(1)
+with sqlite3.connect(':memory:') as db:
+    db.execute('CREATE TABLE job(id TEXT PRIMARY KEY, updated REAL NOT NULL, payload BLOB NOT NULL)')
+    db.executemany(save_job,[('a',1,b'original'),('b',2,b'other')])
+    db.execute(touch,(3,'a'))
+    db.execute(save_job,('a',1,b'renamed'))
+    assert db.execute(query).fetchall()==[('a',b'renamed',3),('b',b'other',2)]
+    db.execute(save_job,('a',4,b'next'))
+    assert db.execute(query).fetchone()==('a',b'next',4)

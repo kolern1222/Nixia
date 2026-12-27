@@ -152,7 +152,7 @@ final class Ledger {
             var meta=job
             meta.steps=[]
             var stmt:OpaquePointer?
-            guard sqlite3_prepare_v2(db,"INSERT OR REPLACE INTO job VALUES(?,?,?)",-1,&stmt,nil)==SQLITE_OK else{throw Fault.database}
+            guard sqlite3_prepare_v2(db,"INSERT INTO job VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET updated=max(job.updated,excluded.updated),payload=excluded.payload",-1,&stmt,nil)==SQLITE_OK else{throw Fault.database}
             defer{sqlite3_finalize(stmt)}
             let data=try JSONEncoder().encode(meta)
             let transient=unsafeBitCast(-1,to:sqlite3_destructor_type.self)
