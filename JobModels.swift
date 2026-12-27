@@ -202,6 +202,8 @@ struct RelayStep:Codable,Identifiable,Equatable {
     // Harness 扩展字段（均设为可选以向后兼容旧版 tasks.sqlite）
     var stages:[StageTrace]?
     var contextRefs:[ContextRef]?
+    // Material moved out of the manual handoff prompt must survive retry/fork.
+    var handoffContext:[ContextItemPayload]?
     var addressedTo:String?
     var nativeScope:NativeScope?
     var nativeSession:NativeSession?

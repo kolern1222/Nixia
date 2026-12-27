@@ -444,6 +444,28 @@ extension Coordinator {
     // Preserve all critical handoff material under the existing host task
     // scalar/context UTF-16 limits. Wrapping fragments preserves whitespace
     // through the host's per-item trim.
+    private static let handoffMarker="（本段完整内容见随附交接材料，按片段序号连续拼接正文）"
+    private static func completeHandoffContext(_ context:[ContextItemPayload])->Bool {
+        guard !context.isEmpty,context.count<=12 else{return false}
+        let memory=context.filter{$0.isMemory==true}
+        let pieces=context.filter{$0.isMemory != true}
+        guard memory.count<=1,!pieces.isEmpty else{return false}
+        let existingUnits=memory.reduce(0){$0+min(6000,$1.text.utf16.count)}
+        var remaining=32000-existingUnits
+        for (index,piece) in pieces.enumerated() {
+            let number=index+1
+            guard piece.speaker=="本轮交接材料",piece.label=="完整交接 \(number)/\(pieces.count)",
+                  piece.text.hasPrefix("[交接片段 \(number)]\n"),
+                  piece.text.hasSuffix("\n[/交接片段]") else{return false}
+        }
+        for piece in pieces.reversed() {
+            let size=piece.text.utf16.count
+            guard remaining>80,size<=min(6000,remaining) else{return false}
+            remaining-=size
+        }
+        return true
+    }
+
     private func followupPayload(header:String,brief:String,sections:[String],moveOrder:[Int],context:[ContextItemPayload])->(text:String,context:[ContextItemPayload])? {
         let maxTask=Plan.maxLength-200
         var blocks=[brief]+sections
@@ -456,7 +478,7 @@ extension Coordinator {
             let piece=blocks[index]
             guard !piece.isEmpty else{continue}
             moved.append((index,index==0 ? "=== 原始需求 ===\n"+piece:piece))
-            blocks[index]="\n（本段完整内容见随附交接材料，按片段序号连续拼接正文）\n"
+            blocks[index]="\n"+Self.handoffMarker+"\n"
             result=compose()
         }
         guard result.unicodeScalars.count<=maxTask else{return nil}
@@ -490,16 +512,7 @@ extension Coordinator {
             pieces.append(ContextItemPayload(speaker:"本轮交接材料",label:"完整交接 \(index+1)/\(chunks.count)",
                 text:"[交接片段 \(index+1)]\n"+body+"\n[/交接片段]",isMemory:false))
         }
-        // Current callers supply only an optional memory. Account for that
-        // entry and mirror the host's 12-item, 6000/32000-unit and <=80 skip rules.
-        let existingUnits=context.reduce(0){$0+min(6000,$1.text.utf16.count)}
-        var remaining=32000-existingUnits
-        guard context.count+pieces.count<=12 else{return nil}
-        for piece in pieces.reversed() {
-            let size=piece.text.utf16.count
-            guard remaining>80,size<=min(6000,remaining) else{return nil}
-            remaining-=size
-        }
+        guard Self.completeHandoffContext(context+pieces) else{return nil}
         return (result,context+pieces)
     }
 
@@ -531,6 +544,7 @@ extension Coordinator {
         let n=stepIndex(source.id)
         var turnRefs=baseRefs+[ContextRef(id:source.id,stepNumber:n,speaker:source.speakerTitle,label:"第 \(n) 步计划",preview:String(pkt.prefix(120)))]
         let carriedFiles=projectRulePayloads(refs:&turnRefs)+reloadAttachedFilePayloads(from:source.attachedFilePaths)
+        if payload.count>existingContext.count {turn.handoffContext=payload}
         turn.contextRefs=turnRefs
         turn.attachedFilePaths=source.attachedFilePaths
         if case let .ready(snap?)=preparation {
@@ -697,6 +711,7 @@ extension Coordinator {
         let n=stepIndex(source.id)
         var turnRefs=baseRefs+[ContextRef(id:source.id,stepNumber:n,speaker:source.speakerTitle,label:"第 \(n) 步验收问题",preview:String((issues.first ?? verifyOutput).prefix(120)))]
         let carriedFiles=projectRulePayloads(refs:&turnRefs)+reloadAttachedFilePayloads(from:source.attachedFilePaths)
+        if payload.count>existingContext.count {turn.handoffContext=payload}
         turn.contextRefs=turnRefs
         turn.attachedFilePaths=source.attachedFilePaths
         if case let .ready(snap?)=preparation {
@@ -717,6 +732,17 @@ extension Coordinator {
     func forkStep(_ stepId:UUID,runner:Runner,model:String="",effort:String="",editedText:String?=nil,bypassQuota:Bool=false,preparation:SnapshotPreparation = .pending){
         guard editable,executionAllowed,!pet.m.pending,let i=job.steps.firstIndex(where:{$0.id==stepId}) else{return}
         guard !invalidModel(runner,model,effort) else{banner="目标模型或推理档位不可用。";return}
+        let originalStep=job.steps[i]
+        let frozenHandoff=originalStep.handoffContext
+        let usesHandoff=originalStep.plan.text.contains(Self.handoffMarker) || frozenHandoff != nil
+        if usesHandoff {
+            guard let frozenHandoff,Self.completeHandoffContext(frozenHandoff),
+                  originalStep.plan.text.contains(Self.handoffMarker),
+                  (editedText ?? originalStep.plan.text).contains(Self.handoffMarker),
+                  runner != .brain,runner != .agy else{
+                banner="此入口无法完整重发分段交接材料，请从原工程计划或验收问题入口重新执行。";return
+            }
+        }
         if !bypassQuota,let reason=forkQuotaReason(job.steps[i],runner:runner){
             banner=reason;return
         }
@@ -747,7 +773,10 @@ extension Coordinator {
         fork.parallelGroupId=original.parallelGroupId
         fork.branchGroupId=groupId
         fork.branchIndex=maxIdx+1
-        let forkMemory=runner == .agy ? nil:memoryRef
+        let forkMemory:ContextRef?
+        if frozenHandoff != nil {forkMemory=original.contextRefs?.first(where:{$0.isMemory})}
+        else {forkMemory=runner == .agy ? nil:memoryRef}
+        fork.handoffContext=frozenHandoff
         var refs=(original.contextRefs ?? []).filter{!$0.isMemory && $0.stepNumber != -2}
         if let forkMemory {refs.insert(forkMemory,at:0)}
         let carriedFiles:[FileItemPayload] = runner == .agy ? [] : (projectRulePayloads(refs:&refs)+reloadAttachedFilePayloads(from:original.attachedFilePaths))
@@ -763,7 +792,9 @@ extension Coordinator {
         let ticket=lockStep(fork.id,jobId:copy.id,runner)
         if runner == .agy {handoff(fork.id,ticket);return}
         let refIds=Set((original.contextRefs ?? []).map{$0.id})
-        let (ctxPayloads,_)=buildContext(for:refIds,includeExcerpt:original.contextRefs?.contains(where:{$0.stepNumber==0}) == true,memory:forkMemory)
+        let ctxPayloads:[ContextItemPayload]
+        if let frozenHandoff {ctxPayloads=frozenHandoff}
+        else {ctxPayloads=buildContext(for:refIds,includeExcerpt:original.contextRefs?.contains(where:{$0.stepNumber==0}) == true,memory:forkMemory).0}
         let stopStage=(runner == .brain && copy.gateEnabled) ? 1 : nil
         startStep(fork.id,jobId:copy.id,ticket:ticket,plan:newPlan,context:ctxPayloads.isEmpty ? nil:ctxPayloads,files:carriedFiles.isEmpty ? nil:carriedFiles,stopAfterStage:stopStage,resume:nil,bypassQuota:bypassQuota)
     }

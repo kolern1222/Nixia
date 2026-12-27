@@ -65,7 +65,7 @@ struct ResumePayload:Encodable {
     var reviseFeedback:String?=nil
 }
 
-struct ContextItemPayload:Encodable {
+struct ContextItemPayload:Codable,Equatable {
     var speaker:String
     var label:String
     var text:String

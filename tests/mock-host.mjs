@@ -23,6 +23,15 @@ if(input.kind==='codex'||input.kind==='acp'){
       const exact='请严格按照以下原始需求、验收标准与工程计划，直接在本机动手落地实现（创建或修改真实文件并完成自检），不要只回复纸面计划。\n\n=== 原始需求 ===\nD_FIXTURE_SHORT\n\n=== 验收标准 ===\nshort criteria\n\n=== 工程计划 ===\nshort plan'
       expect(input.text===exact)
     }else{throw Error('unexpected impossible handoff was sent')}
+    if(joined.includes('D_FIXTURE_EXEC_RETRY')){
+      const fs=await import('node:fs')
+      const marker=new URL('handoff-retry-fixture-seen',import.meta.url)
+      if(!fs.existsSync(marker)){
+        fs.writeFileSync(marker,'first failed')
+        console.log(JSON.stringify({error:'fixture failed before delivery'}))
+        process.exit(1)
+      }
+    }
     console.log(JSON.stringify({done:true,text:'handoff fixture intact'}))
     process.exit(0)
   }

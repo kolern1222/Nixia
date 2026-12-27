@@ -754,13 +754,13 @@ do {
     let deskD=Coordinator(folder:directory.appendingPathComponent("lossless-followup"))
     m.limits=Limits()
     m.pending=false
-    for name in ["EXEC","FIX","UNICODE","SHORT","TOO_LONG"] {
+    for name in ["EXEC","EXEC_RETRY","FIX","UNICODE","SHORT","TOO_LONG"] {
         deskD.newDraft(text:"fixture",via:.brain)
         let originPlan=Plan(runner:.brain,text:"D_FIXTURE_"+name)
         var source=RelayStep(plan:originPlan,status:.received,output:"existing")
         source.packet="short plan"
         source.stageCriteria="short criteria"
-        if name=="EXEC" {
+        if name=="EXEC" || name=="EXEC_RETRY" {
             source.stageCriteria=String(repeating:"甲",count:9000)+"EXEC_STD_END"
             source.packet=String(repeating:"乙",count:7800)+"EXEC_PLAN_END"
         }
@@ -781,7 +781,35 @@ do {
         }else{
             waitForTask{!deskD.anyBusy}
             assert(deskD.job.steps.count==2 && deskD.job.steps.first==source)
-            assert(deskD.job.steps.last?.status == .received && deskD.job.steps.last?.output=="handoff fixture intact")
+            if name=="EXEC_RETRY" {
+                let failed=deskD.job.steps.last!
+                assert(failed.status == .failed && failed.handoffContext?.isEmpty==false)
+                let reopenedD=Coordinator(folder:directory.appendingPathComponent("lossless-followup"))
+                reopenedD.returned={_,_ in}
+                let saved=reopenedD.jobs.first{$0.id==deskD.job.id}!
+                reopenedD.select(saved)
+                assert(reopenedD.job.steps.last?.handoffContext==failed.handoffContext)
+                reopenedD.retryStep(failed.id,bypassQuota:true)
+                waitForTask{!reopenedD.anyBusy}
+                let retried=reopenedD.job.steps.last!
+                assert(retried.status == .received && retried.output=="handoff fixture intact")
+                assert(retried.handoffContext==failed.handoffContext)
+                reopenedD.forkStep(retried.id,runner:.acp,model:"gemini-helium",effort:"low",bypassQuota:true,preparation:.ready(nil))
+                waitForTask{!reopenedD.anyBusy}
+                let switched=reopenedD.job.steps.last!
+                assert(switched.status == .received && switched.output=="handoff fixture intact")
+                assert(switched.handoffContext==failed.handoffContext)
+                let count=reopenedD.job.steps.count
+                reopenedD.forkStep(switched.id,runner:.brain,bypassQuota:true,preparation:.ready(nil))
+                assert(reopenedD.job.steps.count==count && reopenedD.banner.contains("无法完整重发"))
+                var missing=reopenedD.job
+                missing.steps[missing.steps.count-1].handoffContext=nil
+                assert(reopenedD.persist(missing,changedSteps:[switched.id]))
+                reopenedD.retryStep(switched.id,bypassQuota:true)
+                assert(reopenedD.job.steps.count==count && reopenedD.banner.contains("无法完整重发"))
+            }else{
+                assert(deskD.job.steps.last?.status == .received && deskD.job.steps.last?.output=="handoff fixture intact")
+            }
         }
     }
 }
