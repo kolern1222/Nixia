@@ -517,6 +517,13 @@ export async function deepSeek(question, effort, history=[], recommend=false, la
         const u=finalUsage()
         return {text:pick,...(u?{usage:u}:{})}
       }
+      // 184: 明确中止终态不是成功——用量已结算、取消已处理后、派发工具/返回正文前拦截。
+      // 保留已发流式片段与真实用量，不拼接残稿、不重试；未知/缺省理由不在此列。
+      if (r.finishReason === 'insufficient_system_resource' || r.finishReason === 'content_filter') {
+        return {error: r.finishReason === 'insufficient_system_resource'
+          ? 'DeepSeek 本轮生成被中止（系统资源不足），本轮未完成。'
+          : 'DeepSeek 本轮生成被中止（内容过滤），本轮未完成。'}
+      }
       if (hasTools && !forceFinal && r.toolCalls.length > 0 && round < maxRounds - 1) {
         const batch = matchToolCalls(r.toolCalls.slice(0,8),round)
         if(r.finishReason==='length'||batch.some(tc=>typeof tc.function?.name!=='string'||!tc.function.name.trim())){

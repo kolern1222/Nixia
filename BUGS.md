@@ -20,3 +20,4 @@
 - [x] B16 切换仓库后旧的还原确认可能作用到同名文件，待复现 · 验证 tests/persistence.swift 刷新到有同名文件的新仓库后，同步和异步还原都拒绝旧请求
 - [x] B17 后台队列仍在主线程创建 Git 快照，异步准备时还需支持停止与重新开始 · 验证 tests/persistence.swift 准备期间停止，重启队列仅执行一轮
 - [x] B18 DeepSeek 流式只返回部分正文后中断，可能被记录为完成 · 验证 tests/test-deepseek.mjs 断流保留已输出的片段并返回错误
+- [x] B19 DeepSeek 明确中止终态（insufficient_system_resource / content_filter）可能被记作成功并继续派发工具 · 验证 tests/test-aborted-finish.mjs 问答与工作台进程入口两种理由×SSE/JSON、工具批次零派发与用量结算，见 docs/REPAIR_184.md
