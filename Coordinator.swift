@@ -126,9 +126,12 @@ final class Coordinator:ObservableObject {
     private(set) var jobMutationTick:UInt64=0
     var cachedTaskUsage:(tick:UInt64,value:TaskUsageSummary)?
     var cachedContextBudget:(key:String,value:ContextBudgetInfo)?
-    var cachedTimelineSlots:(tick:UInt64,branches:[UUID:UUID],slots:[TimelineSlot])?
+    var cachedTimelineSlots:TimelineCache?
     @Published var job=Job() {
-        didSet {jobMutationTick &+= 1}
+        didSet {
+            jobMutationTick &+= 1
+            cachedTimelineSlots=nil
+        }
     }
     @Published var draft=Plan() {
         didSet {

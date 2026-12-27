@@ -2,8 +2,17 @@ import AppKit
 import SwiftUI
 
 extension Coordinator {
+    struct TimelineCache {
+        let tick:UInt64
+        let branches:[UUID:UUID]
+        let slots:[TimelineSlot]
+        let positions:[UUID:Int]
+        let variants:[UUID:[RelayStep]]
+    }
+
     func stepIndex(_ id:UUID)->Int {
-        (job.steps.firstIndex{$0.id==id} ?? -1) + 1
+        if let cached=cachedTimelineSlots,cached.tick==jobMutationTick {return cached.positions[id] ?? 0}
+        return (job.steps.firstIndex{$0.id==id} ?? -1) + 1
     }
 
     struct TimelineSlot:Identifiable {
@@ -15,6 +24,7 @@ extension Coordinator {
 
     func branchVariants(for step:RelayStep)->[RelayStep] {
         guard let bg=step.branchGroupId else{return []}
+        if let cached=cachedTimelineSlots,cached.tick==jobMutationTick {return cached.variants[bg] ?? []}
         return job.steps.filter{$0.branchGroupId == bg}
     }
 
@@ -24,7 +34,10 @@ extension Coordinator {
         }
         var parallelBuckets:[UUID:[RelayStep]]=[:]
         var branchBuckets:[UUID:[RelayStep]]=[:]
-        for s in job.steps {
+        var positions:[UUID:Int]=[:]
+        positions.reserveCapacity(job.steps.count)
+        for (offset,s) in job.steps.enumerated() {
+            if positions[s.id]==nil {positions[s.id]=offset+1}
             if let pg=s.parallelGroupId {parallelBuckets[pg,default:[]].append(s)}
             if let bg=s.branchGroupId {branchBuckets[bg,default:[]].append(s)}
         }
@@ -60,7 +73,8 @@ extension Coordinator {
             }
             result.append(TimelineSlot(id:s.id,steps:[s],branchGroupId:nil,variants:[]))
         }
-        cachedTimelineSlots=(tick:jobMutationTick,branches:activeBranch,slots:result)
+        cachedTimelineSlots=TimelineCache(tick:jobMutationTick,branches:activeBranch,slots:result,
+                                          positions:positions,variants:branchBuckets)
         return result
     }
 

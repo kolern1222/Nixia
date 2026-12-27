@@ -2003,3 +2003,23 @@ do {
         }
     }
 }
+
+do {
+    let owner=Coordinator(folder:directory.appendingPathComponent("timeline-cache"))
+    var first=RelayStep(plan:Plan(runner:.deepseek,text:"one"))
+    let group=UUID()
+    first.branchGroupId=group
+    var second=RelayStep(plan:Plan(runner:.deepseek,text:"two"))
+    second.branchGroupId=group
+    owner.job.steps=[first,second]
+    let variants=owner.branchVariants(for:first)
+    assert(owner.stepIndex(second.id)==2 && owner.timelineSlots.first?.steps.first?.id==second.id)
+    assert(owner.branchVariants(for:second)==variants && owner.stepIndex(first.id)==1)
+    owner.selectBranch(group,first.id)
+    assert(owner.timelineSlots.first?.steps.first?.id==first.id)
+    owner.job.steps.removeFirst()
+    assert(owner.cachedTimelineSlots==nil && owner.stepIndex(first.id)==0 && owner.stepIndex(second.id)==1)
+    assert(owner.timelineSlots.count==1 && owner.branchVariants(for:second)==[second])
+    owner.job=Job()
+    assert(owner.cachedTimelineSlots==nil && owner.timelineSlots.isEmpty)
+}
