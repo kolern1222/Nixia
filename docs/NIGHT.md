@@ -487,3 +487,6 @@ SQLite 触发器模拟撤销预留失败，原实现只清理退出进程的记�
 
 ## 163 · 历史导入在原生进程关闭期间取消时不再输出结果
 真实运行 bridge.mjs，模拟 Codex 返回历史后在 stdin EOF 延迟退出，此时向宿主发 SIGTERM，原宿主仍打印 late。pull 在连接前、关闭后检查取消信号，已有关闭流程照常执行。tests/test-cancel.mjs 验证 stdout 为空、退出码 130、握手及子进程清理；tests/test-bridge.mjs 复测正常导入。Linux 使用离线模拟 CLI。
+
+## 164 · 快速问答清理子进程期间继续响应取消
+让模拟 Codex 写出答案后正常退出，留下忽略 TERM 的辅助进程。清理期间发 TERM，原 ask.mjs 仍输出 late。将取消状态与清理 Promise 分开记录，在清理结束后决定是否输出。tests/ask-cancel.mjs 复测正常回答、TERM、KILL、清理中强杀、答案生成后取消及无遗留辅助进程。未用真实 Codex 或 macOS。

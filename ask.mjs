@@ -57,8 +57,11 @@ async function runCodex() {
   }
   p.stdin.on('error',()=>{})
   p.stdin.end('你是妮夏的单次问答助手。不要调用工具，不操作文件。仅回答本次提问，优先简洁中文。\n'+q)
-  let stopping
-  function stop(){stopping??=terminateGroup(p)}
+  let stopping,cancelled=false
+  function stop(){
+    cancelled=true
+    stopping??=terminateGroup(p)
+  }
   process.once('SIGTERM',stop)
   process.once('SIGINT',stop)
   stopOnParentExit(stop)
@@ -66,7 +69,6 @@ async function runCodex() {
   p.once('error',()=>{process.exitCode=1})
   p.once('close',async code=>{
     clearTimeout(timer)
-    const cancelled=!!stopping
     await (stopping??=terminateGroup(p))
     try{
       if(code===0 && !cancelled)process.stdout.write(fs.readFileSync(out,'utf8'))

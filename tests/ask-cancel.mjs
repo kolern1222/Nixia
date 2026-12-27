@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import {spawn} from 'node:child_process'
 import {once} from 'node:events'
 import {setTimeout as sleep} from 'node:timers/promises'
-for(const signal of ['SIGTERM','SIGKILL','during-cleanup',null]){
+for(const signal of ['SIGTERM','SIGKILL','during-cleanup','after-answer',null]){
   const home=fs.mkdtempSync(path.join(os.tmpdir(),'nx-ask-'))
   const agent=path.join(home,'fake.cjs')
   const script=path.join(home,'ask.mjs')
@@ -21,7 +21,11 @@ for(const signal of ['SIGTERM','SIGKILL','during-cleanup',null]){
       require('node:child_process').spawn(process.execPath,['-e',
         "process.on('SIGTERM',()=>{});require('node:fs').writeFileSync('pid',String(process.pid));setInterval(()=>{},1000)"
       ],{cwd:__dirname,stdio:'ignore'})
-      setInterval(()=>{},1000)
+      if(${signal==='after-answer'}){
+        const fs=require('node:fs')
+        fs.writeFileSync(process.argv[process.argv.indexOf('--output-last-message')+1],'late')
+        setInterval(()=>{if(fs.existsSync(__dirname+'/pid'))process.exit(0)},10)
+      }else setInterval(()=>{},1000)
     `:`
       const out=process.argv[process.argv.indexOf('--output-last-message')+1]
       require('node:fs').writeFileSync(out,'ok')
@@ -34,7 +38,11 @@ for(const signal of ['SIGTERM','SIGKILL','during-cleanup',null]){
     if(signal){
       for(let i=0;i<150&&!fs.existsSync(pidFile);i++)await sleep(20)
       worker=Number(fs.readFileSync(pidFile,'utf8'))
-      if(signal==='during-cleanup'){
+      if(signal==='after-answer'){
+        for(let i=0;i<150&&!fs.existsSync(path.join(home,'closed'));i++)await sleep(10)
+        assert(fs.existsSync(path.join(home,'closed')))
+        assert(proc.kill('SIGTERM'))
+      }else if(signal==='during-cleanup'){
         proc.kill('SIGTERM')
         // Wait until the leader exits and its worker is still ignoring TERM.
         for(let i=0;i<100&&!fs.existsSync(path.join(home,'closed'));i++)await sleep(10)
@@ -49,6 +57,10 @@ for(const signal of ['SIGTERM','SIGKILL','during-cleanup',null]){
       }
       assert.throws(()=>process.kill(worker,0),{code:'ESRCH'})
       worker=null
+      if(signal==='after-answer'){
+        assert.equal(response,'')
+        assert.notEqual(proc.exitCode,0)
+      }
     }else{
       assert.equal((await done)[0],0)
       assert.equal(response,'ok')
