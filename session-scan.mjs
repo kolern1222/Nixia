@@ -12,7 +12,7 @@ export function createSessionScanner(base,scanCacheFile){
   const eventNeedle=Buffer.from('"event_msg"')
   const lineBuf=Buffer.allocUnsafe(262144)
   let archivedFilesCache=[], lastArchivedScanAt=0
-  let previousActivePaths=new Set(), archivedIdentities=new Set()
+  let previousActivePaths=new Map(), archivedIdentities=new Set()
 
   let cacheDirty=false
   const localZone=()=>Intl.DateTimeFormat().resolvedOptions().timeZone
@@ -199,11 +199,11 @@ export function createSessionScanner(base,scanCacheFile){
       cacheDirty=true
     }
     const activeFiles=listActiveSessionFiles(base)
-    const activePaths=new Set(activeFiles.map(f=>f.path))
-    const restored=activeFiles.some(f=>!previousActivePaths.has(f.path) && archivedIdentities.has(f.identity))
+    const activePaths=new Map(activeFiles.map(f=>[f.path,f.identity]))
+    const restored=activeFiles.some(f=>previousActivePaths.get(f.path)!==f.identity && archivedIdentities.has(f.identity))
     let removed=false
-    for(const file of previousActivePaths){
-      if(!activePaths.has(file)){removed=true;break}
+    for(const [file,identity] of previousActivePaths){
+      if(activePaths.get(file)!==identity){removed=true;break}
     }
     previousActivePaths=activePaths
     if(removed || restored || lastArchivedScanAt===0 || now-lastArchivedScanAt>=ARCHIVED_SCAN_MS){

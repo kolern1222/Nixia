@@ -32,6 +32,15 @@ try {
   const after=await next()
   assert.equal(after.history.at(-1),15)
   assert.equal(after.ctx,-1)
+  fs.renameSync(file,restored)
+  child.stdin.write('sync\n')
+  assert.equal((await next()).ctx,8)
+  fs.renameSync(restored,file)
+  fs.writeFileSync(restored,JSON.stringify({type:'event_msg',payload})+'\n')
+  for(let i=0;i<2;i++){
+    child.stdin.write('sync\n')
+    assert.equal((await next()).history.at(-1),30)
+  }
   console.log('Live archive movement preserves daily totals')
 } finally {
   if(child && child.exitCode===null && !child.signalCode){
