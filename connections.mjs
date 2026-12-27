@@ -493,10 +493,10 @@ function writeWholeFile(target,content){
   const temporary=path.join(path.dirname(target),'.nixia-write-'+randomUUID())
   let created=false
   try{
-    const fd=fs.openSync(temporary,'wx',0o666)
+    let fd=fs.openSync(temporary,'wx',0o666)
     created=true
-    fs.closeSync(fd)
     if(previous){
+      fs.closeSync(fd)
       // macOS cp -p retains ACL, flags and extended attributes; ordinary
       // POSIX mode alone is not enough for executable or tagged files.
       const flags=process.platform==='darwin'?['-p']:['--preserve=all','--reflink=auto']
@@ -504,10 +504,10 @@ function writeWholeFile(target,content){
       const copied=fs.statSync(temporary)
       if(copied.mode!==previous.mode||copied.uid!==previous.uid||copied.gid!==previous.gid)
         throw Object.assign(new Error('copy metadata mismatch'),{code:'EIO'})
+      fd=fs.openSync(temporary,'w')
     }
-    const contentFd=fs.openSync(temporary,'w')
-    try{fs.writeFileSync(contentFd,content,'utf8')}
-    finally{fs.closeSync(contentFd)}
+    try{fs.writeFileSync(fd,content,'utf8')}
+    finally{fs.closeSync(fd)}
     fs.renameSync(temporary,target)
     created=false
   }finally{

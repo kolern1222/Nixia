@@ -15,13 +15,28 @@ try{
   const original='\uFEFF汉字 café \uFFFD\r\nREPLACE=old\r\n'
   fs.writeFileSync(f,original)
   fs.chmodSync(f,0o751)
-  if(process.platform==='darwin')
+  let aclBefore
+  const readAcl=()=>execFileSync('/bin/ls',['-le',f],{encoding:'utf8'}).split('\n').slice(1).filter(l=>/^\s*\d+:/.test(l))
+  if(process.platform==='darwin'){
     execFileSync('/usr/bin/xattr',['-w','com.nixia.fixture','metadata retained',f])
+    execFileSync('/bin/chmod',['+a','everyone allow read',f])
+    aclBefore=readAcl()
+    assert.ok(aclBefore.length>0)
+  }
   assert.equal(editJailedFile(ws,'encoded.txt','old','$&').error,undefined)
   assert.equal(fs.readFileSync(f,'utf8'),original.replace('old',()=>'$&'))
   assert.equal(fs.statSync(f).mode&0o777,0o751)
-  if(process.platform==='darwin')
+  if(process.platform==='darwin'){
     assert.equal(execFileSync('/usr/bin/xattr',['-p','com.nixia.fixture',f],{encoding:'utf8'}).trim(),'metadata retained')
+    assert.deepEqual(readAcl(),aclBefore)
+  }
+  const priorMask=process.umask(0o222)
+  try{
+    assert.equal(writeJailedFile(ws,'readonly-new.txt','first content').error,undefined)
+    assert.equal(fs.readFileSync(path.join(ws,'readonly-new.txt'),'utf8'),'first content')
+    assert.equal(fs.statSync(path.join(ws,'readonly-new.txt')).mode&0o777,0o444)
+  }finally{process.umask(priorMask)}
+
   const known=Buffer.from('ORIGINAL-CONTENT-PRESERVE')
   for(const failure of ['write','close','rename']){
     for(const existing of [true,false]){
@@ -37,7 +52,7 @@ try{
       const originalOpen=fs.openSync
       fs.openSync=function(file,flag,...rest){
         const fd=originalOpen.call(fs,file,flag,...rest)
-        if(isStage(file)&&flag==='w')stageFd=fd
+        if(isStage(file)&&(flag==='w'||(!existing&&flag==='wx')))stageFd=fd
         return fd
       }
       fs[method]=function(...args){
