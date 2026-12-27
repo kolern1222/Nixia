@@ -168,12 +168,14 @@ enum HostEventReader {
 enum HostErrorLog {
     private static let lock=NSLock()
     static func append(_ hint:String){
+        guard let library=FileManager.default.urls(for:.libraryDirectory,in:.userDomainMask).first else{return}
+        append(hint,to:library.appendingPathComponent("Logs/NixiaPublic/agent-host.log"))
+    }
+    static func append(_ hint:String,to fileURL:URL) {
         lock.lock()
         defer {lock.unlock()}
         let fm=FileManager.default
-        guard let logsRoot=fm.urls(for:.libraryDirectory,in:.userDomainMask).first?.appendingPathComponent("Logs/NixiaPublic",isDirectory:true) else{return}
-        try? fm.createDirectory(at:logsRoot,withIntermediateDirectories:true)
-        let fileURL=logsRoot.appendingPathComponent("agent-host.log")
+        try? fm.createDirectory(at:fileURL.deletingLastPathComponent(),withIntermediateDirectories:true)
         let line="[\(ISO8601DateFormatter().string(from:Date()))] \(hint)\n"
         guard let data=line.data(using:.utf8) else{return}
         if let attrs=try? fm.attributesOfItem(atPath:fileURL.path),

@@ -716,3 +716,14 @@ do {
         assert(unrelated?.steps.isEmpty==true && worker.job.id==other.id)
     }
 }
+
+// Validate append-versus-rotation using a fixture file, never the user's own log.
+do {
+    let file=directory.appendingPathComponent("rotate-host-test.log")
+    try Data(repeating:65,count:270_000).write(to:file)
+    DispatchQueue.concurrentPerform(iterations:64){i in HostErrorLog.append("worker-"+String(i),to:file)}
+    let bytes=try Data(contentsOf:file)
+    let lines=String(decoding:bytes,as:UTF8.self).split(separator:"\n")
+    assert(bytes.count<262_144 && lines.count==64)
+    for i in 0..<64 {assert(lines.filter{$0.hasSuffix("] worker-"+String(i))}.count==1)}
+}
