@@ -95,6 +95,7 @@ export async function runDSH(text,emit,signal,bin=executable,model='',effort='',
       })
       proc.stdout.setEncoding('utf8')
       proc.stdout.on('data',data=>{
+        if(signal?.aborted)return
         resetIdle()
         if(truncated)return
         const outCap=options?.vmRelaxed===true?160000:65000
@@ -120,7 +121,7 @@ export async function runDSH(text,emit,signal,bin=executable,model='',effort='',
         if(idleTimer)clearTimeout(idleTimer)
         signal?.removeEventListener('abort',cancel)
         if(killer)await killer
-        if(stopped){
+        if(stopped || signal?.aborted){
           if(signal?.aborted){const err=new Error('DSH 已中断，请核对后再试。');err.name='AbortError';return reject(err)}
           if(awaitingApproval){
             const hint='DSH 正在等待审批，请在 DSH 桌面处理。'

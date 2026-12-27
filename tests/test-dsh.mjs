@@ -43,6 +43,18 @@ try{
   const helper=await runDSH('task',()=>{},AbortSignal.timeout(2500),tool)
   assert.match(helper.text,/^[0-9]+$/)
   assert.throws(()=>process.kill(Number(helper.text),0),{code:'ESRCH'})
+  put("trap 'echo late; exit 0' TERM; echo first; while :; do sleep 1; done")
+  const streaming=new AbortController(),cancelChunks=[]
+  await assert.rejects(runDSH('task',e=>{
+    if(e.delta){cancelChunks.push(e.delta);streaming.abort()}
+  },streaming.signal,tool),{name:'AbortError'})
+  assert.equal(cancelChunks.join('').trim(),'first')
+
+  put("(trap '' TERM; echo ready > ready; exec sleep 5) </dev/null >/dev/null 2>&1 & while [ ! -e ready ]; do sleep 0.01; done; echo done")
+  const cleaning=new AbortController()
+  await assert.rejects(runDSH('task',e=>{
+    if(e.delta)setTimeout(()=>cleaning.abort(),100)
+  },cleaning.signal,tool),{name:'AbortError'})
   put('exec /bin/sleep 30')
   const controller=new AbortController()
   setTimeout(()=>controller.abort(),100)
